@@ -47,6 +47,71 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 `
 
+const PR_TEMPLATE = `## Summary
+
+What changes and why.
+
+## Test
+
+How you tested the change.
+
+Closes #
+`
+
+// Release note categories from the type labels that the factory sets on each PR.
+const RELEASE = `changelog:
+  exclude:
+    labels:
+      - skip-changelog
+  categories:
+    - title: Breaking Changes
+      labels:
+        - type:breaking
+    - title: Features
+      labels:
+        - type:feat
+    - title: Bug Fixes
+      labels:
+        - type:fix
+    - title: Documentation
+      labels:
+        - type:docs
+    - title: Dependencies
+      labels:
+        - dependencies
+    - title: Other Changes
+      labels:
+        - "*"
+`
+
+// Dependabot ecosystems of the stacks. A stack without an entry adds no ecosystem.
+const DEPENDABOT_ECOSYSTEMS: Record<string, string> = { node: 'npm' }
+
+function dependabot(stacks: { id: string; path: string }[]): string {
+  const entry = (ecosystem: string, directory: string) => `  - package-ecosystem: ${ecosystem}
+    directory: ${directory}
+    schedule:
+      interval: weekly
+    groups:
+      ${ecosystem}:
+        patterns:
+          - "*"
+    commit-message:
+      prefix: chore(deps)
+`
+  const dir = (path: string) => (path === '.' || path === '' ? '/' : `/${path.replace(/^\.?\/+/, '')}`)
+  const seen = new Set<string>()
+  const entries = [entry('github-actions', '/')]
+  for (const s of stacks) {
+    const ecosystem = DEPENDABOT_ECOSYSTEMS[s.id]
+    const key = `${ecosystem}:${dir(s.path)}`
+    if (ecosystem === undefined || seen.has(key)) continue
+    seen.add(key)
+    entries.push(entry(ecosystem, dir(s.path)))
+  }
+  return `version: 2\nupdates:\n${entries.join('')}`
+}
+
 async function ghJson(ctx: Ctx, path: string): Promise<Record<string, unknown> | undefined> {
   const r = await ctx.run(['gh', 'api', path])
   if (r.exitCode !== 0) return undefined
@@ -125,7 +190,7 @@ async function licenseText(ctx: Ctx, repo: string, key: string): Promise<string>
 }
 
 // The missing common files with their content. Existing files never appear. license: an SPDX key, or none for no LICENSE.
-export async function planRepoFiles(ctx: Ctx, repo: string, stacks: { id: string }[], license?: string): Promise<RepoFilePlan> {
+export async function planRepoFiles(ctx: Ctx, repo: string, stacks: { id: string; path: string }[], license?: string): Promise<RepoFilePlan> {
   const ids = stacks.map(s => s.id)
   const missing = async (p: string) => !(await ctx.fs.exists(`${ctx.root}/${p}`))
   const wantLicense = license !== undefined && license !== 'none'
@@ -142,6 +207,9 @@ export async function planRepoFiles(ctx: Ctx, repo: string, stacks: { id: string
   if (await missing('.editorconfig')) add('.editorconfig', EDITORCONFIG)
   if (await missing('SECURITY.md')) add('SECURITY.md', security(repo))
   if (!hasLicense && wantLicense) add('LICENSE', await licenseText(ctx, repo, license))
+  if (await missing('.github/pull_request_template.md')) add('.github/pull_request_template.md', PR_TEMPLATE)
+  if (await missing('.github/release.yml')) add('.github/release.yml', RELEASE)
+  if (await missing('.github/dependabot.yml')) add('.github/dependabot.yml', dependabot(stacks))
   return { files, askLicense: !hasLicense && license === undefined }
 }
 

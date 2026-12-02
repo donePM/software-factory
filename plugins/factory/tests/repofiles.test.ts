@@ -13,7 +13,7 @@ const NODE = [{ id: 'node', path: '.' }]
 test('plan lists only the missing common files', async () => {
   const ctx = fakeCtx({ replies, files: { '/repo/README.md': 'mine\n', '/repo/.editorconfig': 'x\n' } })
   const r = await planRepoFiles(ctx, 'a/b', NODE)
-  expect(r.files.map(f => f.path)).toEqual(['CHANGELOG.md', '.gitignore', 'SECURITY.md'])
+  expect(r.files.map(f => f.path)).toEqual(['CHANGELOG.md', '.gitignore', 'SECURITY.md', '.github/pull_request_template.md', '.github/release.yml', '.github/dependabot.yml'])
   expect(r.askLicense).toBe(true)
   expect(ctx.files['/repo/README.md']).toBe('mine\n')
 })
@@ -21,7 +21,7 @@ test('plan lists only the missing common files', async () => {
 test('plan fills the templates from repo and stacks', async () => {
   const r = await planRepoFiles(fakeCtx({ replies }), 'a/b', NODE, 'mit')
   const text = (p: string) => r.files.find(f => f.path === p)!.content
-  expect(r.files.map(f => f.path)).toEqual(['README.md', 'CHANGELOG.md', '.gitignore', '.editorconfig', 'SECURITY.md', 'LICENSE'])
+  expect(r.files.map(f => f.path)).toEqual(['README.md', 'CHANGELOG.md', '.gitignore', '.editorconfig', 'SECURITY.md', 'LICENSE', '.github/pull_request_template.md', '.github/release.yml', '.github/dependabot.yml'])
   expect(text('README.md')).toContain('# b\n')
   expect(text('README.md')).toContain('Tiny tool.')
   expect(text('README.md')).toContain('actions/workflows/tests.yml/badge.svg')
@@ -64,4 +64,24 @@ test('write creates the missing files and keeps the existing ones', async () => 
   expect(ctx.files['/repo/README.md']).toBe('mine\n')
   expect(ctx.files['/repo/CHANGELOG.md']).toContain('Keep a Changelog')
   expect(ctx.files['/repo/LICENSE']).toBeUndefined()
+})
+
+test('plan adds the PR template, release.yml and dependabot.yml', async () => {
+  const r = await planRepoFiles(fakeCtx({ replies }), 'a/b', [{ id: 'node', path: 'web' }, { id: 'claude-plugin', path: '.' }], 'none')
+  const text = (p: string) => r.files.find(f => f.path === p)!.content
+  expect(text('.github/pull_request_template.md')).toContain('Closes #')
+  const release = text('.github/release.yml')
+  for (const label of ['type:breaking', 'type:feat', 'type:fix', 'type:docs', 'dependencies', 'skip-changelog', '"*"']) expect(release).toContain(label)
+  const dependabot = text('.github/dependabot.yml')
+  expect(dependabot).toContain('package-ecosystem: github-actions')
+  expect(dependabot).toContain('package-ecosystem: npm\n    directory: /web')
+  expect(dependabot).toContain('interval: weekly')
+  expect(dependabot).toContain('prefix: chore(deps)')
+  expect(dependabot).toContain('groups:')
+})
+
+test('an existing PR template, release.yml or dependabot.yml stays unchanged', async () => {
+  const files = { '/repo/.github/pull_request_template.md': 'a', '/repo/.github/release.yml': 'b', '/repo/.github/dependabot.yml': 'c' }
+  const r = await planRepoFiles(fakeCtx({ replies, files }), 'a/b', NODE, 'none')
+  expect(r.files.some(f => f.path.startsWith('.github/'))).toBe(false)
 })

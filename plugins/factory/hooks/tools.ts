@@ -115,7 +115,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'setup',
-    description: 'Set up the factory in this repo: config, labels, repo standard. project true connects a GitHub Project board, project false stores no. language sets the ticket language. docs sets the docs target. askProject, askLanguage and askDocs true mean: ask the user. With the wiki target, setup turns on the wiki of the repo when it is off. enableWiki true shows this change. A failed wiki check gives the steps to create the wiki. files lists the missing common project files (README.md, CHANGELOG.md, .gitignore, .editorconfig, SECURITY.md, LICENSE) with their content; setup never changes an existing file. license is an SPDX key such as mit, or none; askLicense true means: ask the user. With apply false it only previews.',
+    description: 'Set up the factory in this repo: config, labels, repo standard. project true connects a GitHub Project board, project false stores no. language sets the ticket language. docs sets the docs target. askProject, askLanguage and askDocs true mean: ask the user. With the wiki target, setup turns on the wiki of the repo when it is off. enableWiki true shows this change. A failed wiki check gives the steps to create the wiki. files lists the missing common project files (README.md, CHANGELOG.md, .gitignore, .editorconfig, SECURITY.md, LICENSE, .github/pull_request_template.md, .github/release.yml, .github/dependabot.yml) with their content; setup never changes an existing file. license is an SPDX key such as mit, or none; askLicense true means: ask the user. With apply false it only previews.',
     inputSchema: {
       type: 'object',
       properties: {
