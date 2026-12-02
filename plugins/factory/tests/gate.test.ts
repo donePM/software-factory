@@ -319,7 +319,7 @@ test('a rename of a protected path lists the old path', async () => {
   expect(r.protected).toEqual(['.factory/config.json'])
 })
 
-for (const f of ['GNUmakefile', 'sub/makefile', 'rules.mk', 'sub/.npmrc', 'justfile', 'sub/Taskfile.yml', 'mise.toml', 'mise.local.toml', 'sub/.mise.toml', '.mise.local.toml']) {
+for (const f of ['GNUmakefile', 'sub/makefile', 'rules.mk', 'sub/.npmrc', 'justfile', 'sub/Taskfile.yml', 'mise.toml', 'mise.local.toml', 'sub/.mise.toml', '.mise.local.toml', '.config/mise.toml', 'mise/config.toml', 'mise.ci.toml', 'sub/.mise.dev.local.toml']) {
   test(`gate fails when the branch changes ${f}`, async () => {
     const ctx = make({ replies: diffReply(`${f}\0`) })
     const r = await runGate(ctx, { worktree: WT, round: 'setup', base: BASE })
@@ -381,7 +381,7 @@ test('gate fails on an untracked file in the worktree', async () => {
   expect((await runGate(ctx, { worktree: WT, round: 'setup', base: BASE })).verdict).toBe('FAIL')
 })
 
-for (const f of ['.npmrc', 'Makefile', 'GNUmakefile', 'makefile', 'rules.mk', 'justfile', 'Taskfile.yml', 'mise.toml', 'mise.local.toml', '.mise.toml', '.mise.local.toml', '.factory/config.json']) {
+for (const f of ['.npmrc', 'Makefile', 'GNUmakefile', 'makefile', 'rules.mk', 'justfile', 'Taskfile.yml', 'mise.toml', 'mise.local.toml', '.mise.toml', '.mise.local.toml', '.config/mise.toml', 'mise/config.toml', 'mise.ci.toml', '.factory/config.json']) {
   test(`gate fails on an ignored ${f}`, async () => {
     const ctx = make({ replies: [{ argv: STATUS_IGNORED, result: { stdout: `!! ${f}\0` } }, ...baseReplies()] })
     const r = await runGate(ctx, { worktree: WT, round: 'setup', base: BASE })
@@ -389,6 +389,11 @@ for (const f of ['.npmrc', 'Makefile', 'GNUmakefile', 'makefile', 'rules.mk', 'j
     expect(r.report).toContain(f)
   })
 }
+
+test('gate passes with an ignored mise config outside the root and the stack paths', async () => {
+  const ctx = make({ replies: [{ argv: STATUS_IGNORED, result: { stdout: '!! docs/.config/mise.toml\0!! docs/mise/config.toml\0' } }, ...baseReplies()] })
+  expect((await runGate(ctx, { worktree: WT, round: 'setup', base: BASE })).verdict).toBe('PASS')
+})
 
 test('gate passes with an ignored node_modules file', async () => {
   const ctx = make({ replies: [{ argv: STATUS_IGNORED, result: { stdout: '!! node_modules/a/index.js\0!! dist/x.js\0' } }, ...baseReplies()] })

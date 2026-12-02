@@ -33,14 +33,15 @@ export type GateResult = {
 const ORDER: StepName[] = ['install', 'format', 'lint', 'typecheck', 'build', 'test', 'audit']
 const STEP_TIMEOUT_MS = 600000
 const ROUND = /^(round-[1-9][0-9]*|fastlane|merge|setup)$/
-const RUNNER_FILE = /(^|\/)(Makefile|GNUmakefile|makefile|\.npmrc|justfile|Taskfile\.yml|\.?mise(\.local)?\.toml)$|\.mk$/
+// Group 1 is the folder that reads the file. mise also reads .config/mise.toml, mise/config.toml, and mise.<env>.toml.
+const RUNNER_FILE = /^(?:(.*?)\/)??(?:Makefile|GNUmakefile|makefile|\.npmrc|justfile|Taskfile\.yml|\.?mise(?:\.[^/]+)?\.toml|\.config\/mise\.toml|mise\/config\.toml|[^/]*\.mk)$/
 
 // Ignored files that can change what the steps run, and ignored protected paths.
 // A runner file counts only where the steps read it: the repo root and each stack path.
 const isRunnerFile = (path: string, protectedPaths: string[], dirs: string[]): boolean => {
   if (protectedPaths.includes(path)) return true
-  const slash = path.lastIndexOf('/')
-  return RUNNER_FILE.test(path) && dirs.includes(slash < 0 ? '.' : path.slice(0, slash))
+  const m = RUNNER_FILE.exec(path)
+  return m !== null && dirs.includes(m[1] ?? '.')
 }
 
 // Lists dirty entries and ignored runner files. Needs a clean committed tree: pushed content must be what the gate ran.
