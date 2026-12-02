@@ -86,7 +86,7 @@ See [Developing the factory with the factory](#developing-the-factory-with-the-f
 | `/factory:add <todos> [--park]` | Turns free text into issues, one per piece of work, after you confirm. `--park` leaves off the `factory` label |
 | `/factory:plan <idea> [--park]` | Plans a product idea in slices and shows the plan. Answer "change" to give feedback, or "start" to create one issue for each slice without a possible duplicate. `--park` creates the issues without the `factory` label |
 | `/factory:audit [part]` | Audits the repo, or the folder `part`, and shows the numbered findings. Pick findings, for example "2 and 5" or "all must fix". Each picked finding without a duplicate becomes one issue |
-| `/factory:run [n]` | Starts the ready issues (or only issue `n`) and drives them to `approved` or `needs-human`. An open issue `n` without the `factory` label gets the label and starts |
+| `/factory:run [n]` | Starts the ready issues (or only issue `n`) and drives them to `approved` or `needs-human`. An open issue `n` without the `factory` label gets the label and starts. Without `n`, it then checks the queue every 10 minutes until you ask it to stop the watch or close the session |
 | `/factory:feedback <n> <text>` | Posts your text as a comment on the `needs-human` job `n`. Then it runs the job as `/factory:run <n>` |
 | `/factory:answer <n> <text>` | Posts your answer as a comment on the `needs-info` job `n`. Then it runs the job as `/factory:run <n>` |
 | `/factory:status` | Shows free slots and the ready, running, and waiting jobs, with the next command for each |
@@ -106,11 +106,14 @@ See [Developing the factory with the factory](#developing-the-factory-with-the-f
    The priority comes from the GitHub issue field `Priority`, not from labels:
    `Urgent`, `High`, `Medium`, and `Low` map to `critical`, `high`, `medium`, and `low`.
    An issue without the field counts as `medium`.
+   After the start, the session checks the queue every 10 minutes and starts new `factory` issues.
+   Ask the session to stop the watch, or close the session. `/factory:run <n>` does not watch.
    The factory works from right to left on the board: it finishes the job nearest to `done` first.
    A job in `approved` or `needs-human` holds new issues. `queue` names these jobs in `heldBy`,
    and `/factory:status` shows their next human step. When you comment in a `needs-human` issue
    after the stop, or change its spec, the job is unblocked. Then it gets the next free slot.
-   `/factory:run <n>` still starts issue `n`. The
+   `/factory:run <n>` still starts issue `n`. Set `queue.hold: false` in
+   `.factory/config.json` to start new issues while these jobs wait. The
    intake agent accepts the issue, asks the author questions (`needs-info`),
    or rejects it. The spec writer writes testable acceptance criteria. The
    builder works test-first in `.factory/worktrees/<n>` on branch `factory/<n>`.
