@@ -16,14 +16,14 @@ import { choiceFile, DEFAULT_DESIGN_ROUNDS, designComment, designDirOf, designOf
 import { type PrView, renderIssue } from './issue-file.ts'
 import { isTicket, stateOf } from './labels.ts'
 import { typesSource } from './stacks/claude-plugin.ts'
-import { findMarked, firstLine, ROUND_MARKER, stripMarker } from './markers.ts'
+import { byFactory, findMarked, firstLine, ROUND_MARKER, stripMarker, type Logins } from './markers.ts'
 import { STOP, stopOf } from './queue.ts'
 import { TRUSTED_BOTS } from './config-schema.ts'
 import {
   branchName, fieldOf, jobDir, lastSection, parseBase, parsePr, parseReviewed, parseRoute, parseSpecUpdated, readJob, renderRoute, worktreeDir, writeJob,
   type Job,
 } from './jobfile.ts'
-import type { Tracker } from './tracker.ts'
+import { trackerLogins, type Tracker } from './tracker.ts'
 import { assertTransition } from './transitions.ts'
 import type { Ctx, Reviewer, State, Ticket } from './types.ts'
 
@@ -99,7 +99,7 @@ async function prView(t: Tracker, ticket: Ticket, cfg: Config): Promise<PrView |
 const prRef = (n: number): string => `origin/pr/${n}`
 
 export async function jobCreate(ctx: Ctx, t: Tracker, n: number): Promise<Job> {
-  const operator = await t.login()
+  const who = await trackerLogins(t)
   const ticket = await t.get(n)
   // The factory label is the trust boundary: only a person with triage rights sets it.
   if (!isTicket(ticket) || ticket.state !== 'open' || !ticket.labels.includes('factory')) {
@@ -150,16 +150,16 @@ export async function jobCreate(ctx: Ctx, t: Tracker, n: number): Promise<Job> {
     ...(old?.board === undefined ? {} : { board: old.board }),
   }
   await writeJob(ctx, job)
-  await ctx.fs.write(`${dir}/issue.md`, renderIssue(ticket, operator, pr))
+  await ctx.fs.write(`${dir}/issue.md`, renderIssue(ticket, who, pr))
   await writeRunning(ctx, n)
   return job
 }
 
 export type SyncResult = { job: Job; state: State | null; rebuilt: string[]; specChanged: boolean; specAsked: boolean; attempts: number; designDir?: string }
 
-// The newest operator stop is the spec stop of this round: the operator approves the spec change in a comment.
-export function specAsked(ticket: Ticket, operator: string, round: number): boolean {
-  const stop = stopOf(ticket.comments, operator)
+// The newest factory stop is the spec stop of this round: the operator approves the spec change in a comment.
+export function specAsked(ticket: Ticket, who: string | Logins, round: number): boolean {
+  const stop = stopOf(ticket.comments, who)
   return stateOf(ticket.labels) === 'needs-human' && round > 0 && stop?.body.split(/\r\n|\r|\n/, 1)[0] === `Factory stopped: Round ${round} needs a spec change.`
 }
 
@@ -182,7 +182,7 @@ async function mergeBase(ctx: Ctx, baseBranch: string, branch: string): Promise<
 }
 
 export async function jobSync(ctx: Ctx, t: Tracker, n: number): Promise<SyncResult> {
-  const operator = await t.login()
+  const who = await trackerLogins(t)
   const ticket = await t.get(n)
   const state = stateOf(ticket.labels)
   if (state === null || state === 'conflict' || state === 'done' || state === 'rejected') {
@@ -190,7 +190,7 @@ export async function jobSync(ctx: Ctx, t: Tracker, n: number): Promise<SyncResu
   }
   const dir = jobDir(ctx.root, n)
   const cfg = await loadConfig(ctx)
-  await ctx.fs.write(`${dir}/issue.md`, renderIssue(ticket, operator, await prView(t, ticket, cfg)))
+  await ctx.fs.write(`${dir}/issue.md`, renderIssue(ticket, who, await prView(t, ticket, cfg)))
   await writeRunning(ctx, n)
   const rebuilt: string[] = []
   let job: Job
@@ -199,7 +199,7 @@ export async function jobSync(ctx: Ctx, t: Tracker, n: number): Promise<SyncResu
     job = await readJob(ctx, n)
   } else {
     const branch = branchName(n)
-    const intake = findMarked(ticket.comments, 'intake', operator)
+    const intake = findMarked(ticket.comments, 'intake', who)
     const text = intake === undefined ? '' : stripMarker(intake.body)
     const jobPart = lastSection(text, 'Job') ?? ''
     if (intake !== undefined) {
@@ -210,7 +210,7 @@ export async function jobSync(ctx: Ctx, t: Tracker, n: number): Promise<SyncResu
     const fromComment = fieldOf(jobPart, 'Round')
     let round = fromComment !== null && /^[0-9]+$/.test(fromComment) ? Number(fromComment) : 0
     for (const c of ticket.comments) {
-      const m = c.author === operator ? ROUND_MARKER.exec(firstLine(c.body)) : null
+      const m = byFactory(c, who) ? ROUND_MARKER.exec(firstLine(c.body)) : null
       if (m) round = Math.max(round, Number(m[1]))
     }
     job = {
@@ -230,24 +230,24 @@ export async function jobSync(ctx: Ctx, t: Tracker, n: number): Promise<SyncResu
     }
     await writeJob(ctx, job)
     rebuilt.push('job.md')
-    const spec = findMarked(ticket.comments, 'spec', operator)
+    const spec = findMarked(ticket.comments, 'spec', who)
     if (spec !== undefined) {
       await ctx.fs.write(`${dir}/spec.md`, stripMarker(spec.body))
       rebuilt.push('spec.md')
     }
-    const fastlane = findMarked(ticket.comments, 'fastlane', operator)
+    const fastlane = findMarked(ticket.comments, 'fastlane', who)
     if (fastlane !== undefined) {
       await ctx.fs.write(`${dir}/fastlane.md`, stripMarker(fastlane.body))
       rebuilt.push('fastlane.md')
     }
     // A decision from another round (or with no round) is stale: the approver must decide again.
-    const decision = /^Round: ([0-9]+)\r?\n\r?\n/.exec(stripMarker(findMarked(ticket.comments, 'decision', operator)?.body ?? ''))
+    const decision = /^Round: ([0-9]+)\r?\n\r?\n/.exec(stripMarker(findMarked(ticket.comments, 'decision', who)?.body ?? ''))
     if (decision !== null && Number(decision[1]) === round) {
       await ctx.fs.write(`${dir}/decision.md`, decision.input.slice(decision[0].length))
       rebuilt.push('decision.md')
     }
     // An old docs comment holds only the link, so the documenter must run again.
-    const docs = /^Docs: .*\r?\n\r?\n/.exec(stripMarker(findMarked(ticket.comments, 'docs', operator)?.body ?? ''))
+    const docs = /^Docs: .*\r?\n\r?\n/.exec(stripMarker(findMarked(ticket.comments, 'docs', who)?.body ?? ''))
     const page = docs === null ? '' : docs.input.slice(docs[0].length)
     if (page.startsWith('STATUS: DONE')) {
       await ctx.fs.write(`${dir}/docs.md`, page)
@@ -272,7 +272,7 @@ export async function jobSync(ctx: Ctx, t: Tracker, n: number): Promise<SyncResu
   }
 
   let specChanged = false
-  const spec = findMarked(ticket.comments, 'spec', operator)
+  const spec = findMarked(ticket.comments, 'spec', who)
   if (spec !== undefined && (job.specUpdated === null || Date.parse(spec.updatedAt) > Date.parse(job.specUpdated))) {
     await ctx.fs.write(`${dir}/spec.md`, stripMarker(spec.body))
     job = { ...job, specUpdated: spec.updatedAt }
@@ -281,13 +281,13 @@ export async function jobSync(ctx: Ctx, t: Tracker, n: number): Promise<SyncResu
   }
   const attempts = countAttempts(await readIfExists(ctx, `${state === 'fastlane' ? `${dir}/fastlane` : roundOf(job)}/checks.log`))
   const intake = await readIfExists(ctx, `${dir}/intake.md`)
-  const design = intake !== null && needsDesign(parseIntake(intake)) ? designOf(ticket.comments, operator) : null
+  const design = intake !== null && needsDesign(parseIntake(intake)) ? designOf(ticket.comments, who) : null
   if (design?.chosen != null && !(await ctx.fs.exists(`${dir}/design/choice.md`))) {
     await ctx.fs.write(`${dir}/design/choice.md`, choiceFile(dir, design, design.chosen))
     rebuilt.push('design/choice.md')
   }
   const open = state === 'spec' && intake !== null && needsDesign(parseIntake(intake)) && design?.chosen == null
-  return { job, state, rebuilt, specChanged, specAsked: specAsked(ticket, operator, job.round), attempts, ...(open ? { designDir: designDirOf(dir, (design?.round ?? 0) + 1) } : {}) }
+  return { job, state, rebuilt, specChanged, specAsked: specAsked(ticket, who, job.round), attempts, ...(open ? { designDir: designDirOf(dir, (design?.round ?? 0) + 1) } : {}) }
 }
 
 export type AdvanceInput = { issue: number; to: State; reason?: string; from?: State }
@@ -384,9 +384,9 @@ function checkSpec(spec: string): string {
 }
 
 // The ticket is the authority; job.md is a cache an agent can edit. Refuse when it differs.
-// The reviewed commit from the intake comment: the operator wrote it, agents cannot change it.
-export function reviewedOf(ticket: Ticket, operator: string): string | null {
-  const comment = findMarked(ticket.comments, 'intake', operator)
+// The reviewed commit from the intake comment: the factory wrote it, agents cannot change it.
+export function reviewedOf(ticket: Ticket, who: string | Logins): string | null {
+  const comment = findMarked(ticket.comments, 'intake', who)
   if (comment === undefined) return null
   return parseReviewed(fieldOf(lastSection(stripMarker(comment.body), 'Job') ?? '', 'Reviewed')) ?? null
 }
@@ -394,7 +394,7 @@ export function reviewedOf(ticket: Ticket, operator: string): string | null {
 export async function verifyJob(ctx: Ctx, t: Tracker, ticket: Ticket, job: Job): Promise<void> {
   const differs = (key: string): FactoryError => new FactoryError('bad-job', `job.md differs from the ticket: ${key}`, 'Run job_sync after you remove job.md, or restore the file.')
   if (job.baseBranch !== (await loadConfig(ctx)).baseBranch) throw differs('Base branch')
-  const comment = findMarked(ticket.comments, 'intake', await t.login())
+  const comment = findMarked(ticket.comments, 'intake', await trackerLogins(t))
   if (comment === undefined) throw differs('intake comment')
   const text = stripMarker(comment.body)
   const part = lastSection(text, 'Job') ?? ''
@@ -436,7 +436,7 @@ export async function jobAdvance(ctx: Ctx, t: Tracker, input: AdvanceInput): Pro
 
   if (to === 'spec') {
     // shortcut: a blocked spec update needs a manual edit of the spec comment, upgrade when it happens often.
-    if (from === 'needs-human' && job.round > 0 && !specAsked(ticket, await t.login(), job.round)) {
+    if (from === 'needs-human' && job.round > 0 && !specAsked(ticket, await trackerLogins(t), job.round)) {
       throw new FactoryError('bad-state', `round ${job.round} has started`, 'Call job_advance with to: build.')
     }
     // A fastlane over its diff limit goes to the regular process. The fastlane commit stays as the start point.
@@ -451,11 +451,11 @@ export async function jobAdvance(ctx: Ctx, t: Tracker, input: AdvanceInput): Pro
     // A ui-new job runs design rounds in spec until the operator chooses a draft.
     let designDir: string | undefined
     if (needsDesign(intake)) {
-      const operator = await t.login()
-      const design = designOf(ticket.comments, operator)
+      const who = await trackerLogins(t)
+      const design = designOf(ticket.comments, who)
       if (from === 'needs-design') {
         if (design === null) throw new FactoryError('no-design', `#${n} has no design comment`, 'Call job_advance with to: needs-human and a reason.')
-        const reply = replyOf(ticket.comments, operator, design)
+        const reply = replyOf(ticket.comments, who, design)
         const ask = `Run /factory:choose ${n} <draft>, or comment what to change. Then run /factory:run ${n}.`
         if (reply === null) throw new FactoryError('no-choice', `no operator comment after design round ${design.round}`, ask)
         if ('draft' in reply) {
@@ -550,7 +550,7 @@ async function startRound(ctx: Ctx, t: Tracker, next: Job): Promise<AdvanceResul
 
 // job_sync took a newer spec after the round started: job.md differs from the intake comment.
 async function specMoved(t: Tracker, ticket: Ticket, job: Job): Promise<boolean> {
-  const comment = findMarked(ticket.comments, 'intake', await t.login())
+  const comment = findMarked(ticket.comments, 'intake', await trackerLogins(t))
   if (comment === undefined) return false
   const posted = fieldOf(lastSection(stripMarker(comment.body), 'Job') ?? '', 'Spec updated') ?? 'none'
   return posted !== (job.specUpdated ?? 'none')
@@ -647,7 +647,7 @@ async function publish(ctx: Ctx, t: Tracker, old: Job, round: string, title: str
 async function advanceDesign(ctx: Ctx, t: Tracker, job: Job, ticket: Ticket): Promise<AdvanceResult> {
   const n = job.issue
   const intake = parseIntake(await readRequired(ctx, `${job.jobDir}/intake.md`, 'no-intake', 'Run the intake step first.'))
-  const design = designOf(ticket.comments, await t.login())
+  const design = designOf(ticket.comments, await trackerLogins(t))
   if (!needsDesign(intake) || design?.chosen != null) throw new FactoryError('no-design', `#${n} has no open design round`, 'Start factory:spec-writer.')
   const round = (design?.round ?? 0) + 1
   const dir = designDirOf(job.jobDir, round)

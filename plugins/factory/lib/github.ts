@@ -84,6 +84,7 @@ const REUSE_MS = 60_000
 
 export function githubTracker(ctx: Ctx, repo: string): Tracker {
   let cachedLogin: string | undefined
+  let cachedBot: string | undefined
   // From the last read or write of this tracker. Only the factory login writes its marker comments and its assignment.
   const comments = new Map<number, Comment[]>()
   const assignees = new Map<number, string[]>()
@@ -95,6 +96,13 @@ export function githubTracker(ctx: Ctx, repo: string): Tracker {
   const json = async <T>(argv: string[], stdin?: string): Promise<T> => JSON.parse(await gh(argv, stdin)) as T
   const api = (method: string, path: string, body: unknown): Promise<string> =>
     gh(['api', '-X', method, `repos/${repo}/${path}`, '--input', '-'], JSON.stringify(body))
+  // The factory writes its comments and labels as the app bot. Without the app key or an installation, the gh login writes them.
+  // The gh login keeps the operator comments, the assignment (GitHub refuses a bot as assignee), the board, the approval, and the merge.
+  // shortcut: a pending write of the delivery queue goes out again with the gh login; the readers take its comment too.
+  const botCtx: Ctx = { ...ctx, run: ctx.appRun?.(repo) ?? ctx.run }
+  const botGh = (argv: string[], stdin: string): Promise<string> => must(botCtx, ['gh', ...argv], { stdin })
+  const botApi = (method: string, path: string, body: unknown): Promise<string> =>
+    botGh(['api', '-X', method, `repos/${repo}/${path}`, '--input', '-'], JSON.stringify(body))
   // The issue without its comments.
   const issue = async (n: number): Promise<RawIssue> => {
     const raw = await json<RawIssue>(['api', `repos/${repo}/issues/${n}`])
@@ -110,12 +118,18 @@ export function githubTracker(ctx: Ctx, repo: string): Tracker {
     return (await issue(n)).labels.map(l => l.name)
   }
 
+  const bot = async (): Promise<string> => {
+    cachedBot ??= await ctx.appLogin?.(repo) ?? await t.login()
+    return cachedBot
+  }
+
   const t: Tracker = {
     repo,
     async login() {
       cachedLogin ??= await gh(['api', 'user', '--jq', '.login'])
       return cachedLogin
     },
+    bot,
     async backlog() {
       // The list has the Priority field too. It also has PRs: drop the PRs of the factory, keep a PR from someone else.
       // The merge closes the issue while the documenter runs, so closed docs jobs still take a slot.
@@ -155,12 +169,12 @@ export function githubTracker(ctx: Ctx, repo: string): Tracker {
       if (from === to) return from
       // One write sets the full list, so the issue never shows two status labels or none.
       const next = labels.filter(l => from === null || l !== statusLabel(from)).concat(statusLabel(to))
-      await api('PUT', `issues/${n}/labels`, { labels: next })
+      await botApi('PUT', `issues/${n}/labels`, { labels: next })
       seeLabels(n, next)
       return from
     },
     async addLabel(n, label) {
-      await api('POST', `issues/${n}/labels`, { labels: [label] })
+      await botApi('POST', `issues/${n}/labels`, { labels: [label] })
       labelsSeen.delete(n)
     },
     async assign(n, on) {
@@ -171,21 +185,23 @@ export function githubTracker(ctx: Ctx, repo: string): Tracker {
       if (now !== undefined) assignees.set(n, on ? [...now, me] : now.filter(a => a !== me))
     },
     async upsertComment(n, name, body) {
-      const me = await t.login()
+      const me = await bot()
       const text = JSON.stringify({ body: withMarker(name, body) })
       const list = comments.get(n) ?? (await t.get(n)).comments
-      const existing = findMarked(list, name, me)
-      const c = toComment(existing
-        ? await json<RawComment>(['api', '-X', 'PATCH', `repos/${repo}/issues/comments/${existing.id}`, '--input', '-'], text)
-        : await json<RawComment>(['api', '-X', 'POST', `repos/${repo}/issues/${n}/comments`, '--input', '-'], text))
+      // The bot edits only its own comment. Next to an old one of the operator it posts a new one: the readers take the newest.
+      const found = findMarked(list, name, { bot: me, operator: await t.login() })
+      const existing = found?.author === me ? found : undefined
+      const c = toComment(JSON.parse(existing
+        ? await botGh(['api', '-X', 'PATCH', `repos/${repo}/issues/comments/${existing.id}`, '--input', '-'], text)
+        : await botGh(['api', '-X', 'POST', `repos/${repo}/issues/${n}/comments`, '--input', '-'], text)) as RawComment)
       comments.set(n, existing ? list.map(x => (x.id === c.id ? c : x)) : [...list, c])
       return c
     },
-    async comment(n, body) {
-      await api('POST', `issues/${n}/comments`, { body })
+    async comment(n, body, opts) {
+      await (opts?.operator ? api : botApi)('POST', `issues/${n}/comments`, { body })
     },
     async close(n, reason) {
-      await api('PATCH', `issues/${n}`, { state: 'closed', state_reason: reason === 'done' ? 'completed' : 'not_planned' })
+      await botApi('PATCH', `issues/${n}`, { state: 'closed', state_reason: reason === 'done' ? 'completed' : 'not_planned' })
     },
     async createIssue(title, body, labels) {
       return Number(await gh(['api', '-X', 'POST', `repos/${repo}/issues`, '--input', '-', '--jq', '.number'], JSON.stringify({ title, body, labels })))
@@ -219,12 +235,10 @@ export function githubTracker(ctx: Ctx, repo: string): Tracker {
       return rows.map(toPr).filter(p => p.state === 'MERGED')
     },
     async openPr(branch, base, title, body, labels) {
-      // The app opens the PR, so the PR author is the bot and the operator can approve it. All other writes keep the gh login:
-      // the factory login is also the operator of the comments and the approval.
-      const run = ctx.appRun?.(repo) ?? ctx.run
+      // The app opens the PR, so the PR author is the bot and the operator can approve it.
       const input = JSON.stringify({ title, head: branch, base, body, draft: false })
-      const r = JSON.parse(await must({ ...ctx, run }, ['gh', 'api', '-X', 'POST', `repos/${repo}/pulls`, '--input', '-'], { stdin: input })) as RawPr
-      if (labels.length > 0) await api('POST', `issues/${r.number}/labels`, { labels })
+      const r = JSON.parse(await botGh(['api', '-X', 'POST', `repos/${repo}/pulls`, '--input', '-'], input)) as RawPr
+      if (labels.length > 0) await botApi('POST', `issues/${r.number}/labels`, { labels })
       return { number: r.number, url: r.html_url }
     },
     async prInfo(pr) {
@@ -248,10 +262,10 @@ export function githubTracker(ctx: Ctx, repo: string): Tracker {
       return reviews.some(r => r.state === 'APPROVED' && r.commit_id === sha)
     },
     async prComment(pr, body) {
-      await api('POST', `issues/${pr}/comments`, { body })
+      await botApi('POST', `issues/${pr}/comments`, { body })
     },
     async closePr(pr) {
-      await api('PATCH', `pulls/${pr}`, { state: 'closed' })
+      await botApi('PATCH', `pulls/${pr}`, { state: 'closed' })
     },
     async deleteBranch(branch) {
       try {

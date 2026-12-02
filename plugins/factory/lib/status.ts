@@ -1,11 +1,11 @@
 import type { Config } from './config.ts'
 import { branchName } from './jobfile.ts'
-import { stripMarker } from './markers.ts'
+import { stripMarker, type Logins } from './markers.ts'
 import { boardDrift, listCards } from './project.ts'
 import type { CardReader, Cards } from './project.ts'
 import { escalationOf, queue, rightToLeft, STOP, stopOf } from './queue.ts'
 import type { Queue } from './queue.ts'
-import type { Tracker } from './tracker.ts'
+import { trackerLogins, type Tracker } from './tracker.ts'
 import type { Comment, Ctx } from './types.ts'
 
 // merge is true only when a merge is a valid next step (an approver escalation).
@@ -13,10 +13,10 @@ export type Cause = { reason: string; merge: boolean }
 
 const firstLine = (text: string): string => (text.split(/\r\n|\r|\n/, 1)[0] ?? '').trim()
 
-// Only operator comments count: an issue author can post a fake stop comment.
-export function causeOf(comments: Comment[], operator: string): Cause | undefined {
-  const stop = stopOf(comments, operator)
-  const decision = escalationOf(comments, operator)
+// Only factory comments count: an issue author can post a fake stop comment.
+export function causeOf(comments: Comment[], who: string | Logins): Cause | undefined {
+  const stop = stopOf(comments, who)
+  const decision = escalationOf(comments, who)
   if (decision !== undefined && (stop === undefined || Date.parse(decision.updatedAt) > Date.parse(stop.createdAt))) {
     const body = stripMarker(decision.body)
     const question = /^## Question\s*$\s*^(.*\S.*)$/m.exec(body)?.[1]
@@ -122,7 +122,7 @@ export async function statusData(ctx: Ctx, base: Tracker, cfg: Config): Promise<
     if (pr) prs[w.number] = pr.number
     if (w.state !== 'needs-human') continue
     const ticket = await tr.get(w.number).catch(() => null)
-    const cause = ticket === null ? undefined : causeOf(ticket.comments, await tr.login())
+    const cause = ticket === null ? undefined : causeOf(ticket.comments, await trackerLogins(tr))
     if (cause !== undefined) causes[w.number] = cause
   }
   // shortcut: the close time stands for the move to done; with the wiki target, done comes after the docs step. Upgrade when a late docs step shows up a day off.

@@ -3,8 +3,8 @@ import { FactoryError } from './exec.ts'
 import { addToBacklog, listCards, loadBoard, NO_NUMBER, setOption, warningOf } from './project.ts'
 import type { Board, CardReader, Cards } from './project.ts'
 import { isTicket, RUNNING, STATUS, stateOf } from './labels.ts'
-import { findMarked, isMarkerComment, stripMarker } from './markers.ts'
-import type { Tracker } from './tracker.ts'
+import { byFactory, findMarked, isMarkerComment, stripMarker, type Logins } from './markers.ts'
+import { trackerLogins, type Tracker } from './tracker.ts'
 import type { Comment, Ctx, State, Ticket } from './types.ts'
 
 export type QueueItem = {
@@ -51,25 +51,25 @@ export const rightToLeft = (a: { number: number; state: State }, b: { number: nu
 const HOLDS: State[] = ['approved', 'needs-human']
 export const STOP = 'Factory stopped: '
 
-// Only operator comments count: an issue author can post a fake stop or decision comment.
-export function stopOf(comments: Comment[], operator: string): Comment | undefined {
-  return comments.filter(c => c.author === operator && c.body.startsWith(STOP)).at(-1)
+// Only factory comments count: an issue author can post a fake stop or decision comment.
+export function stopOf(comments: Comment[], who: string | Logins): Comment | undefined {
+  return comments.filter(c => byFactory(c, who) && c.body.startsWith(STOP)).at(-1)
 }
 
-export function escalationOf(comments: Comment[], operator: string): Comment | undefined {
-  const d = findMarked(comments, 'decision', operator)
+export function escalationOf(comments: Comment[], who: string | Logins): Comment | undefined {
+  const d = findMarked(comments, 'decision', who)
   return d !== undefined && /^DECISION: ESCALATE\s*$/m.test(stripMarker(d.body)) ? d : undefined
 }
 
 // A needs-human job is unblocked when the operator commented or changed the spec after the stop or escalation.
-function unblocked(comments: Comment[], operator: string): boolean {
-  const stop = stopOf(comments, operator)
-  const esc = escalationOf(comments, operator)
+function unblocked(comments: Comment[], who: Logins): boolean {
+  const stop = stopOf(comments, who)
+  const esc = escalationOf(comments, who)
   if (stop === undefined && esc === undefined) return false
   const cause = Math.max(stop === undefined ? -Infinity : time(stop.createdAt), esc === undefined ? -Infinity : time(esc.updatedAt))
-  const spec = findMarked(comments, 'spec', operator)
+  const spec = findMarked(comments, 'spec', who)
   if (spec !== undefined && time(spec.updatedAt) > cause) return true
-  return comments.some(c => c.author === operator && !isMarkerComment(c) && !c.body.startsWith(STOP) && time(c.createdAt) > cause)
+  return comments.some(c => c.author === who.operator && !isMarkerComment(c) && !c.body.startsWith(STOP) && time(c.createdAt) > cause)
 }
 
 export const WAITING: State[] = ['needs-info', 'needs-human', 'approved', 'needs-design']
@@ -84,20 +84,20 @@ function priorityOf(t: Ticket): (typeof ORDER)[number] {
 }
 
 // A needs-info ticket resumes when the author or the operator answered after the operator's intake question.
-async function answered(tr: Tracker, t: Ticket, operator: string): Promise<boolean> {
+async function answered(tr: Tracker, t: Ticket, who: Logins): Promise<boolean> {
   const full = await tr.get(t.number)
-  const asked = findMarked(full.comments, 'intake', operator)
+  const asked = findMarked(full.comments, 'intake', who)
   if (!asked) return false
-  return full.comments.some(c => (c.author === full.author || (c.author === operator && !c.body.startsWith(STOP))) &&
+  return full.comments.some(c => (c.author === full.author || (c.author === who.operator && !c.body.startsWith(STOP))) &&
     !isMarkerComment(c) && time(c.createdAt) > time(asked.updatedAt))
 }
 
 // A needs-design ticket resumes when the operator chose a draft or gave feedback after the design comment.
-async function replied(tr: Tracker, t: Ticket, operator: string): Promise<boolean> {
+async function replied(tr: Tracker, t: Ticket, who: Logins): Promise<boolean> {
   const full = await tr.get(t.number)
-  const design = findMarked(full.comments, 'design', operator)
+  const design = findMarked(full.comments, 'design', who)
   if (!design) return false
-  return full.comments.some(c => c.author === operator && !isMarkerComment(c) && !c.body.startsWith(STOP) && time(c.createdAt) > time(design.updatedAt))
+  return full.comments.some(c => c.author === who.operator && !isMarkerComment(c) && !c.body.startsWith(STOP) && time(c.createdAt) > time(design.updatedAt))
 }
 
 const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e))
@@ -184,7 +184,7 @@ export async function queue(ctx: Ctx, tr: Tracker, cfg: Config, issue?: number, 
   const candidates: { item: QueueItem; rank: number }[] = []
   const resumed: QueueItem[] = []
   const humanWarnings: string[] = []
-  let operator: string | undefined
+  let who: Logins | undefined
   for (const t of tickets) {
     const s = stateOf(t.labels)
     if (s === 'conflict') {
@@ -199,16 +199,16 @@ export async function queue(ctx: Ctx, tr: Tracker, cfg: Config, issue?: number, 
     const item: QueueItem = { number: t.number, title: t.title, priority: priorityOf(t), createdAt: t.createdAt }
     if (s !== null && WAITING.includes(s)) {
       if (s === 'needs-info') {
-        operator ??= await tr.login()
-        if (await answered(tr, t, operator)) item.resume = true
+        who ??= await trackerLogins(tr)
+        if (await answered(tr, t, who)) item.resume = true
         else {
           q.waiting.push({ number: t.number, state: s })
           continue
         }
       } else if (s === 'needs-human' && t.state !== 'closed') {
         // Only an open ticket can unblock: the cleanup sweep moves a closed one on.
-        operator ??= await tr.login()
-        const op = operator
+        who ??= await trackerLogins(tr)
+        const op = who
         // Fail closed: a ticket that cannot be read stays waiting and holds new issues.
         const free = await tr.get(t.number).then(full => unblocked(full.comments, op), e => {
           humanWarnings.push(`#${t.number}: the factory cannot read the comments: ${messageOf(e)} Fix: Run /factory:run again later.`)
@@ -218,8 +218,8 @@ export async function queue(ctx: Ctx, tr: Tracker, cfg: Config, issue?: number, 
         else q.waiting.push({ number: t.number, state: s })
         continue
       } else if (s === 'needs-design') {
-        operator ??= await tr.login()
-        if (await replied(tr, t, operator)) resumed.push({ ...item, unblocked: true })
+        who ??= await trackerLogins(tr)
+        if (await replied(tr, t, who)) resumed.push({ ...item, unblocked: true })
         else q.waiting.push({ number: t.number, state: s })
         continue
       } else {

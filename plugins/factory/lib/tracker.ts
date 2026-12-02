@@ -1,5 +1,5 @@
 import type { Label } from './labels.ts'
-import type { MarkerName } from './markers.ts'
+import type { Logins, MarkerName } from './markers.ts'
 import type { TransitionOpts } from './transitions.ts'
 import type { Comment, Pr, PrInfo, PrState, State, Ticket } from './types.ts'
 
@@ -7,7 +7,10 @@ export type StandardCheck = { key: string; actual: string; expected: string; ok:
 
 export interface Tracker {
   repo: string
+  // The gh login: the operator. It approves, assigns, and writes the operator comments.
   login(): Promise<string>
+  // The login of the factory writes: the app bot (<slug>[bot]) when the app is installed. Without it, the gh login.
+  bot?(): Promise<string>
   backlog(): Promise<Ticket[]>
   get(n: number): Promise<Ticket>
   // Returns the state before the change. A test fake may return nothing.
@@ -16,7 +19,8 @@ export interface Tracker {
   // Adds or removes only the factory login. n is an issue or a PR number.
   assign(n: number, on: boolean): Promise<void>
   upsertComment(n: number, name: MarkerName, body: string): Promise<Comment>
-  comment(n: number, body: string): Promise<void>
+  // operator: the comment of the human (issue_comment), with the gh login.
+  comment(n: number, body: string, opts?: { operator: true }): Promise<void>
   close(n: number, reason: 'done' | 'rejected'): Promise<void>
   createIssue(title: string, body: string, labels: string[]): Promise<number>
   // Sets the issue field "Priority" to the option name.
@@ -44,4 +48,9 @@ export interface Tracker {
   merge(pr: number, subject: string, sha: string): Promise<void>
   ensureLabels(labels: Label[]): Promise<void>
   applyStandard(apply: boolean, base: string): Promise<StandardCheck[]>
+}
+
+export async function trackerLogins(t: Tracker): Promise<Logins> {
+  const operator = await t.login()
+  return { bot: (await t.bot?.()) ?? operator, operator }
 }

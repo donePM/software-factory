@@ -8,7 +8,7 @@ import { branchName, writeJob } from './jobfile.ts'
 import { stateOf } from './labels.ts'
 import { findMarked } from './markers.ts'
 import { atRoundLimit, causeOf } from './status.ts'
-import type { Tracker } from './tracker.ts'
+import { trackerLogins, type Tracker } from './tracker.ts'
 import type { Ctx, PrState, State, Ticket } from './types.ts'
 
 const HEAD_READS = 10
@@ -43,7 +43,7 @@ const REVIEW_FIX = 'Commits came after the reviews, or no review ran. The job mu
 const notReviewed = (why: string, fix = REVIEW_FIX): FactoryError => new FactoryError('not-reviewed', why, fix)
 
 // At the round limit, build refuses a new round. So the fix names the step that works.
-const reviewFix = async (t: Tracker, ticket: Ticket): Promise<string> => atRoundLimit(causeOf(ticket.comments, await t.login()))
+const reviewFix = async (t: Tracker, ticket: Ticket): Promise<string> => atRoundLimit(causeOf(ticket.comments, await trackerLogins(t)))
   ? `The job reached the round limit. Increase maxRounds in .factory/config.json. Then run /factory:run ${ticket.number}.`
   : REVIEW_FIX
 
@@ -162,7 +162,7 @@ async function finishedState(t: Tracker, issue: number, what: string): Promise<{
 export async function approve(ctx: Ctx, t: Tracker, n: number): Promise<{ issue: number; pr: number; how: 'review' | 'comment' }> {
   const { issue, pr } = await resolvePair(ctx, t, n)
   const { ticket } = await finishedState(t, issue, 'approve')
-  const reviewed = reviewedOf(ticket, await t.login())
+  const reviewed = reviewedOf(ticket, await trackerLogins(t))
   if (reviewed === null) throw notReviewed('the job has no reviewed commit', await reviewFix(t, ticket))
   return { issue, pr: pr.number, how: await record(t, issue, pr, reviewed) }
 }
@@ -227,8 +227,7 @@ export async function merge(ctx: Ctx, t: Tracker, n: number): Promise<MergeResul
   if (pr.headRefName !== job.branch || pr.headRefOid !== sha) {
     throw new FactoryError('head-mismatch', `PR #${pr.number} head is ${pr.headRefOid} on ${pr.headRefName}, not ${sha} on ${job.branch}`, 'Merge again.')
   }
-  const login = await t.login()
-  const marker = findMarked((await t.get(issue)).comments, 'approval', login)
+  const marker = findMarked((await t.get(issue)).comments, 'approval', await trackerLogins(t))
   const recorded = marker?.body.includes(`Reviewed commit: ${reviewed}.`) === true || await t.prApproved(pr.number, sha)
   if (!recorded) await record(t, issue, pr, reviewed)
 

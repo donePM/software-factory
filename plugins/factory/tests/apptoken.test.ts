@@ -88,3 +88,8 @@ test('the app source gives no token without a key in the keychain', async () => 
   const r = recorder('', { keychain: false })
   expect(await appSource(r.run, 'a/b', () => 0).token()).toBeUndefined()
 })
+
+test('the app source names the bot of the app only when it gives a token', async () => {
+  expect(await appSource(recorder(testPem()).run, 'a/b', () => 0).login()).toBe('factory-a[bot]')
+  expect(await appSource(recorder('', { keychain: false }).run, 'a/b', () => 0).login()).toBeUndefined()
+})

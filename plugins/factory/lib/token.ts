@@ -102,25 +102,30 @@ async function api(run: Run, jwt: string, method: 'GET' | 'POST', path: string):
 // The GitHub App of /factory:setup bot: a short-lived installation token (1 h) for the repo.
 // run must be the raw run. now gives milliseconds.
 // Without a key, an installation, or a network, the source gives no token.
-export function appSource(run: Run, repo: string, now: () => number): TokenSource {
+// login: the bot of the app (<slug>[bot]) when the source gives a token, so the writer and its name agree.
+export function appSource(run: Run, repo: string, now: () => number): TokenSource & { login(): Promise<string | undefined> } {
   let cached: { token: string; until: number } | undefined
+  let slug: string | undefined
+  const token = async (): Promise<string | undefined> => {
+    if (cached !== undefined && now() < cached.until) return cached.token
+    const owner = repo.split('/')[0] ?? ''
+    const k = await run(['security', 'find-generic-password', '-s', KEYCHAIN_SERVICE, '-a', owner, '-w'])
+    if (k.exitCode !== 0) return undefined
+    const key = JSON.parse(atob(k.stdout.trim())) as { id: number; slug: string; pem: string }
+    slug = key.slug
+    const jwt = await appJwt(key, Math.floor(now() / 1000))
+    const inst = await api(run, jwt, 'GET', `/repos/${repo}/installation`)
+    if (typeof inst?.id !== 'number') return undefined
+    const t = await api(run, jwt, 'POST', `/app/installations/${inst.id}/access_tokens`)
+    if (typeof t?.token !== 'string' || typeof t.expires_at !== 'string') return undefined
+    // A new token 5 minutes before the old one expires.
+    cached = { token: t.token, until: Date.parse(t.expires_at) - 5 * 60_000 }
+    return cached.token
+  }
   return {
     kind: 'app',
-    token: async () => {
-      if (cached !== undefined && now() < cached.until) return cached.token
-      const owner = repo.split('/')[0] ?? ''
-      const k = await run(['security', 'find-generic-password', '-s', KEYCHAIN_SERVICE, '-a', owner, '-w'])
-      if (k.exitCode !== 0) return undefined
-      const key = JSON.parse(atob(k.stdout.trim())) as { id: number; pem: string }
-      const jwt = await appJwt(key, Math.floor(now() / 1000))
-      const inst = await api(run, jwt, 'GET', `/repos/${repo}/installation`)
-      if (typeof inst?.id !== 'number') return undefined
-      const t = await api(run, jwt, 'POST', `/app/installations/${inst.id}/access_tokens`)
-      if (typeof t?.token !== 'string' || typeof t.expires_at !== 'string') return undefined
-      // A new token 5 minutes before the old one expires.
-      cached = { token: t.token, until: Date.parse(t.expires_at) - 5 * 60_000 }
-      return cached.token
-    },
+    token,
+    login: async () => (await token()) === undefined || slug === undefined ? undefined : `${slug}[bot]`,
   }
 }
 

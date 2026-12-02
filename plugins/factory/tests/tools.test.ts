@@ -293,3 +293,13 @@ test('tool gate takes the fastlane round and reads the PR title from fastlane.md
   expect(out.title).toContain('type')
   expect(ctx.files[`${DIR}/fastlane/checks.md`]?.startsWith('VERDICT: FAIL')).toBe(true)
 })
+
+test('makeCtx gives no app login without the app key in the keychain', async () => {
+  const $ = {
+    session: { root: async () => '/repo' },
+    process: { run: async (argv: string[]) => ({ exitCode: argv[0] === 'security' ? 44 : 0, stdout: '', stderr: '' }) },
+  }
+  const ctx = await makeCtx($)
+  expect(await ctx.appLogin?.('a/b')).toBeUndefined()
+  expect(ctx.appLogin).toBeDefined()
+})

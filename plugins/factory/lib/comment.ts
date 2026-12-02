@@ -17,6 +17,6 @@ export async function issueComment(tr: Tracker, input: CommentInput): Promise<{ 
   if (now !== state) {
     throw new FactoryError('wrong-state', `#${issue} is ${now ?? 'not a factory job'}, not ${state}`, 'Run /factory:status. Then use the command for the state of the job.')
   }
-  await tr.comment(issue, text)
+  await tr.comment(issue, text, { operator: true })
   return { issue, state }
 }

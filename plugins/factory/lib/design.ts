@@ -1,5 +1,5 @@
 import type { AssetsResult } from './assets.ts'
-import { findMarked, isMarkerComment, stripMarker } from './markers.ts'
+import { findMarked, isMarkerComment, loginsOf, stripMarker, type Logins } from './markers.ts'
 import { STOP } from './queue.ts'
 import type { Comment } from './types.ts'
 
@@ -10,9 +10,9 @@ export const DEFAULT_DESIGN_ROUNDS = 2
 
 export const designDirOf = (jobDir: string, round: number): string => `${jobDir}/design/round-${round}`
 
-// The factory upserts one design comment for each issue. Only the operator writes it.
-export function designOf(comments: Comment[], operator: string): Design | null {
-  const comment = findMarked(comments, 'design', operator)
+// The factory upserts one design comment for each issue. Only the factory writes it.
+export function designOf(comments: Comment[], who: string | Logins): Design | null {
+  const comment = findMarked(comments, 'design', who)
   if (comment === undefined) return null
   const text = stripMarker(comment.body)
   const round = Number(/^Design round: ([0-9]+)[ \t]*$/m.exec(text)?.[1] ?? '0')
@@ -23,7 +23,8 @@ export function designOf(comments: Comment[], operator: string): Design | null {
 
 // The newest operator comment after the design comment. "/choose <X>" on the first line picks a draft. Other text is feedback.
 // Only the operator decides: the issue author can be anyone.
-export function replyOf(comments: Comment[], operator: string, design: Design): { draft: string } | { feedback: string } | null {
+export function replyOf(comments: Comment[], who: string | Logins, design: Design): { draft: string } | { feedback: string } | null {
+  const operator = loginsOf(who).operator
   const after = Date.parse(design.comment.updatedAt)
   const reply = comments.filter(c => c.author === operator && !isMarkerComment(c) && !c.body.startsWith(STOP) && Date.parse(c.createdAt) > after).at(-1)
   if (reply === undefined) return null

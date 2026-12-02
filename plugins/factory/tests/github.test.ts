@@ -376,7 +376,7 @@ test('openPr opens a normal PR through REST, then adds the labels', async () => 
   expect(graphql(ctx.calls)).toEqual([])
 })
 
-test('openPr opens the PR with the app run of the repo, and adds the labels with the login', async () => {
+test('openPr opens the PR and adds the labels with the app run of the repo', async () => {
   const ctx = spyCtx([...writes])
   const app: string[] = []
   ctx.appRun = repo => async argv => {
@@ -384,8 +384,8 @@ test('openPr opens the PR with the app run of the repo, and adds the labels with
     return { exitCode: 0, stdout: JSON.stringify(restPr({ html_url: 'https://github.com/a/b/pull/9' })), stderr: '' }
   }
   await githubTracker(ctx, 'a/b').openPr('factory/5', 'main', 'feat: x', 'Body', ['factory:pr'])
-  expect(app).toEqual(['a/b gh api -X POST repos/a/b/pulls --input -'])
-  expect(ctx.stdins.map(s => s.argv.join(' '))).toEqual(['gh api -X POST repos/a/b/issues/9/labels --input -'])
+  expect(app).toEqual(['a/b gh api -X POST repos/a/b/pulls --input -', 'a/b gh api -X POST repos/a/b/issues/9/labels --input -'])
+  expect(ctx.stdins).toEqual([])
 })
 
 test('findPr reads the PRs of the branch through REST and returns the first match or null', async () => {
@@ -669,4 +669,54 @@ test('addLabel adds one label', async () => {
   const ctx = spyCtx(writes)
   await githubTracker(ctx, 'a/b').addLabel(5, 'factory')
   expect(ctx.stdins.map(s => [s.argv.join(' '), s.stdin])).toEqual([['gh api -X POST repos/a/b/issues/5/labels --input -', '{"labels":["factory"]}']])
+})
+
+// The app bot writes the comments and the labels. The gh login stays the operator.
+function botCtx(replies: Reply[]): Spy & { app: { argv: string[]; stdin: string | undefined }[] } {
+  const ctx = spyCtx(replies)
+  const app: { argv: string[]; stdin: string | undefined }[] = []
+  ctx.appRun = () => async (argv, opts) => {
+    app.push({ argv: [...argv], stdin: opts?.stdin })
+    const stdin = JSON.parse(opts?.stdin ?? '{}') as { body?: string }
+    return { exitCode: 0, stdout: JSON.stringify({ id: 77, user: { login: 'factory-a[bot]' }, body: stdin.body ?? '', created_at: 'c2', updated_at: 'u2' }), stderr: '' }
+  }
+  ctx.appLogin = async () => 'factory-a[bot]'
+  return Object.assign(ctx, { app })
+}
+
+test('bot is the app bot when the app is installed, else the gh login', async () => {
+  const ctx = botCtx([{ argv: ['gh', 'api', 'user'], result: { stdout: 'op\n' } }])
+  const t = githubTracker(ctx, 'a/b')
+  expect(await t.bot?.()).toBe('factory-a[bot]')
+  expect(await t.login()).toBe('op')
+  const plain = spyCtx([{ argv: ['gh', 'api', 'user'], result: { stdout: 'op\n' } }])
+  expect(await githubTracker(plain, 'a/b').bot?.()).toBe('op')
+})
+
+test('the factory comments and labels go out with the app run, the operator comment with the gh login', async () => {
+  const ctx = botCtx([...writes, ...getReplies(['factory', 'factory:build'])])
+  const t = githubTracker(ctx, 'a/b')
+  await t.comment(5, 'Factory stopped: x')
+  await t.addLabel(5, 'factory')
+  await t.setState(5, 'review')
+  await t.prComment(9, 'q')
+  await t.close(5, 'done')
+  await t.closePr(9)
+  await t.comment(5, 'my answer', { operator: true })
+  expect(ctx.app.map(a => a.argv.slice(2, 5).join(' '))).toEqual([
+    '-X POST repos/a/b/issues/5/comments', '-X POST repos/a/b/issues/5/labels', '-X PUT repos/a/b/issues/5/labels',
+    '-X POST repos/a/b/issues/9/comments', '-X PATCH repos/a/b/issues/5', '-X PATCH repos/a/b/pulls/9',
+  ])
+  const own = ctx.stdins.filter(s => s.argv.includes('-X'))
+  expect(own.map(s => [s.argv[4], JSON.parse(s.stdin!).body])).toEqual([['repos/a/b/issues/5/comments', 'my answer']])
+})
+
+test('upsertComment of the bot posts a new comment next to the old one of the operator, and edits its own', async () => {
+  const old = { id: 55, user: { login: 'op' }, body: '<!-- factory:spec -->\nold', created_at: 'c', updated_at: 'u' }
+  const ctx = botCtx([{ argv: ['gh', 'api', 'user'], result: { stdout: 'op\n' } }, ...getReplies(['factory'], [old])])
+  const t = githubTracker(ctx, 'a/b')
+  const c = await t.upsertComment(5, 'spec', 'new')
+  expect(c.id).toBe(77)
+  await t.upsertComment(5, 'spec', 'newer')
+  expect(ctx.app.map(a => a.argv.slice(2, 5).join(' '))).toEqual(['-X POST repos/a/b/issues/5/comments', '-X PATCH repos/a/b/issues/comments/77'])
 })

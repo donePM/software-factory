@@ -386,6 +386,13 @@ export async function makeCtx($: any): Promise<Ctx> {
   // Every gh and git call gets its token from the token source.
   const login = loginSource(raw)
   const run = withToken(raw, login)
+  // One app source for each repo, so its installation token is kept for the process.
+  const apps = new Map<string, ReturnType<typeof appSource>>()
+  const app = (repo: string): ReturnType<typeof appSource> => {
+    const s = apps.get(repo) ?? appSource(raw, repo, () => Date.now())
+    apps.set(repo, s)
+    return s
+  }
   // $.fs has no append, no lock and no rename: the shell does them. Exit code 75 means: another process has the lock.
   const sh = async (script: string, args: string[], stdin?: string): Promise<boolean> => {
     const r = await run(['sh', '-c', script, 'sh', ...args], stdin === undefined ? undefined : { stdin })
@@ -408,8 +415,9 @@ export async function makeCtx($: any): Promise<Ctx> {
       } catch {}
     },
     run,
-    // Only openPr uses the app token. Without the app key or an installation, the gh login opens the PR.
-    appRun: repo => withToken(raw, fallbackSource(appSource(raw, repo, () => Date.now()), login)),
+    // The factory writes (PR, comments, labels) use the app token. Without the app key or an installation, the gh login writes them.
+    appRun: repo => withToken(raw, fallbackSource(app(repo), login)),
+    appLogin: repo => app(repo).login(),
     fs: {
       read: p => $.fs.read(p),
       write: async (p, text) => {

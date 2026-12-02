@@ -229,8 +229,9 @@ The [setup guide](docs/setup.md#5-the-project-board-optional) shows the scope, t
 Run `/factory:setup bot` to create a GitHub App for the factory with the manifest flow of GitHub.
 Setup opens a page in the browser. You click "Create GitHub App" and copy the code from the address bar.
 Setup then keeps the private key of the app in the macOS keychain (service `factory-github-app`). The key never goes into a file.
-When the app is installed on the repo, the app opens the PRs of the factory. The bot is then the PR author, so your approval counts as a review.
-All other GitHub writes (comments, labels, the approval, the merge) still use your gh login. Without the key or an installation, your gh login also opens the PRs.
+When the app is installed on the repo, the app bot opens the PRs of the factory and writes its comments and labels. The bot is then the PR author, so your approval counts as a review.
+Your gh login keeps your own comments, the assignment, the project board, the approval, and the merge. GitHub does not let a bot be an assignee.
+Without the key or an installation, your gh login writes everything. The old factory comments of your gh login stay readable.
 
 ## Safety notes
 

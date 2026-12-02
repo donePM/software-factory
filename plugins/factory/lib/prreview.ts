@@ -7,7 +7,7 @@ import { inert } from './job.ts'
 import { fieldOf, parseRoute, renderJob } from './jobfile.ts'
 import { parseReview } from './review.ts'
 import { reviewFile, route } from './route.ts'
-import type { Tracker } from './tracker.ts'
+import { trackerLogins, type Tracker } from './tracker.ts'
 import type { Ctx, Model, Reviewer } from './types.ts'
 
 // /factory:review <pr>: the routed reviewers check a PR from someone else. The factory builds, pushes, and merges nothing.
@@ -49,7 +49,7 @@ export async function reviewStart(ctx: Ctx, t: Tracker, pr: number): Promise<Rev
   })
   await ctx.fs.write(`${dir}/job.md`, `${job}\n## Mode\n${MODE}\n`)
   const run = !info.fork ? 'yes' : (cfg.trustedBots ?? TRUSTED_BOTS).includes(info.author) ? 'yes (trusted bot)' : 'no'
-  await ctx.fs.write(`${dir}/issue.md`, renderIssue(ticket, await t.login(), { info, run }))
+  await ctx.fs.write(`${dir}/issue.md`, renderIssue(ticket, await trackerLogins(t), { info, run }))
   const reviewers = (Object.entries(r) as [Reviewer, Model][]).map(([reviewer, model]) => ({ reviewer, model }))
   return { pr, jobDir: dir, roundDir: `${dir}/round-1`, worktree: wt, reviewers }
 }
