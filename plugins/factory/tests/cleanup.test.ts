@@ -29,6 +29,10 @@ function tracker(o: { closed?: number[]; labels?: Record<number, string[]>; back
     searchIssues: async (query: string) => { log.push(`search ${query}`); return (o.search ?? []).map(r => ({ title: 't', ...r })) },
     setState: async (n: number, to: State, opts?: { prMerged?: boolean }) => { log.push(`state ${n} ${to}${opts?.prMerged === true ? ' prMerged' : ''}`) },
     close: async (n: number, reason: string) => { log.push(`close ${n} ${reason}`) },
+    mergedPrs: async () => {
+      log.push('mergedPrs')
+      return Object.entries(o.prs ?? {}).filter(([, pr]) => pr?.state === 'MERGED').map(([n, pr]) => ({ headRefName: `factory/${n}`, ...pr }) as PrState)
+    },
     findPr: async (branch: string) => {
       log.push(`findPr ${branch}`)
       const pr = o.prs?.[Number(branch.split('/')[1])]
@@ -37,6 +41,9 @@ function tracker(o: { closed?: number[]; labels?: Record<number, string[]>; back
   }
   return t as unknown as Tracker & typeof t
 }
+const ticketOf = (n: number): Ticket => ({
+  kind: 'issue', number: n, title: 't', body: '', author: 'a', labels: ['factory'], state: 'open', createdAt: '2026-01-01T00:00:00Z', url: `u/${n}`, comments: [],
+})
 const CLEAN: Reply = { argv: ['git', '-C', WT, 'status', '--porcelain', '--untracked-files=no'] }
 const has = (calls: string[][], ...prefix: string[]): boolean => calls.some(c => prefix.every((p, i) => c[i] === p))
 
@@ -177,7 +184,7 @@ test('sweep skips folders that are not issue numbers', async () => {
   const ctx = ctxOf([], { '/repo/.factory/jobs/setup/checks.md': 'x', '/repo/.factory/worktrees/tmp/a': 'x' })
   const t = tracker()
   const r = await sweep(ctx, t)
-  expect(t.log).toEqual(['search label:"factory:docs"'])
+  expect(t.log).toEqual([])
   expect(has(ctx.calls, 'rm')).toBe(false)
   expect(r).toEqual({ removed: [], kept: [], finished: [], docs: [] })
 })
@@ -186,7 +193,7 @@ test('sweep ignores the plan folders', async () => {
   const ctx = ctxOf([], { '/repo/.factory/plans/1/idea.md': 'x', '/repo/.factory/plans/1/product.md': 'x' })
   const t = tracker({ closed: [1] })
   const r = await sweep(ctx, t)
-  expect(t.log).toEqual(['search label:"factory:docs"'])
+  expect(t.log).toEqual([])
   expect(has(ctx.calls, 'rm')).toBe(false)
   expect(r).toEqual({ removed: [], kept: [], finished: [], docs: [] })
 })
@@ -337,13 +344,20 @@ test('sweep moves a closed needs-human job with a merged PR back to docs', async
   expect(r.docs).toEqual([7])
 })
 
-test('sweep finds a docs job with no job folder', async () => {
+test('sweep finds a docs job with no job folder in the backlog', async () => {
   const ctx = ctxOf([], { ...WIKI, '/repo/.factory/jobs/8/job.md': 'x' })
-  const t = tracker({
-    labels: { 8: ['factory', 'factory:docs'] },
-    search: [{ number: 5, labels: ['factory', 'factory:docs'] }, { number: 8, labels: ['factory', 'factory:docs'] }, { number: 6, labels: ['factory', 'factory:done'] }],
-  })
+  const docs = (n: number, state: 'open' | 'closed') => ({ ...ticketOf(n), labels: ['factory', 'factory:docs'], state })
+  const t = tracker({ labels: { 8: ['factory', 'factory:docs'] }, backlog: [docs(5, 'closed'), docs(8, 'open')] })
   const r = await sweep(ctx, t)
-  expect(t.log).toContain('search label:"factory:docs"')
+  expect(t.log.some(l => l.startsWith('search'))).toBe(false)
   expect([...r.docs].sort()).toEqual([5, 8])
+})
+
+test('sweep reads each backlog ticket once and lists the merged PRs in one call', async () => {
+  const ctx = ctxOf([], { '/repo/.factory/jobs/9/job.md': 'x', '/repo/.factory/jobs/10/job.md': 'x' })
+  const active = (n: number) => ({ ...ticketOf(n), labels: ['factory', 'factory:review'] })
+  const t = tracker({ backlog: [active(9), active(10)], prs: { 9: { state: 'MERGED' } } })
+  const r = await sweep(ctx, t)
+  expect(t.log.filter(l => !l.startsWith('state') && !l.startsWith('close'))).toEqual(['mergedPrs', 'findPr factory/9'])
+  expect(r.finished).toEqual(['#9: PR merged on GitHub, set to done'])
 })

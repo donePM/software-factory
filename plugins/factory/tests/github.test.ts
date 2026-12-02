@@ -130,6 +130,30 @@ test('setState swaps exactly one status label in one read and one write', async 
   expect(graphql(ctx.calls)).toEqual([])
 })
 
+test('setState reuses the issue that get read less than 60 s before', async () => {
+  const ctx = spyCtx([...writes, ...getReplies(['factory', 'factory:intake'])])
+  let now = Date.parse('2026-01-01T00:00:00Z')
+  ctx.now = () => new Date(now)
+  const t = githubTracker(ctx, 'a/b')
+  await t.get(5)
+  expect(await t.setState(5, 'spec')).toBe('intake')
+  expect(ctx.calls.filter(c => c.length === 3 && c[2] === 'repos/a/b/issues/5')).toHaveLength(1)
+  // The tracker knows the labels it wrote. After 60 s it reads the issue again.
+  expect(await t.setState(5, 'build')).toBe('spec')
+  expect(ctx.calls.filter(c => c.length === 3 && c[2] === 'repos/a/b/issues/5')).toHaveLength(1)
+  now += 60_000
+  await expect(t.setState(5, 'spec')).resolves.toBe('intake')
+  expect(ctx.calls.filter(c => c.length === 3 && c[2] === 'repos/a/b/issues/5')).toHaveLength(2)
+})
+
+test('mergedPrs reads one page of closed PRs and keeps the merged ones', async () => {
+  const rows = [restPr({ number: 8, state: 'closed', merged_at: '2026-01-01T00:00:00Z' }), restPr({ number: 9, state: 'closed' })]
+  const ctx = spyCtx([{ argv: ['gh', 'api'], result: { stdout: rows.map(r => JSON.stringify(r)).join('\n') } }])
+  const prs = await githubTracker(ctx, 'a/b').mergedPrs()
+  expect(prs.map(p => [p.number, p.state, p.headRefName])).toEqual([[8, 'MERGED', 'factory/5']])
+  expect(ctx.calls).toEqual([['gh', 'api', 'repos/a/b/pulls?state=closed&sort=updated&direction=desc&per_page=100', '--jq', '.[]']])
+})
+
 test('setState from the backlog only adds a label', async () => {
   const ctx = spyCtx([...writes, ...getReplies(['factory'])])
   expect(await githubTracker(ctx, 'a/b').setState(5, 'intake')).toBe(null)

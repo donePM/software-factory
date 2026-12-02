@@ -23,6 +23,8 @@ export interface Tracker {
   setPriority(n: number, name: string): Promise<void>
   searchIssues(query: string): Promise<{ number: number; title: string; labels: string[] }[]>
   findPr(branch: string): Promise<PrState | null>
+  // The merged PRs among the last closed ones. The newest first.
+  mergedPrs(): Promise<PrState[]>
   openPr(branch: string, base: string, title: string, body: string, labels: string[]): Promise<Pr>
   prState(pr: number): Promise<PrState>
   // Ends the draft of an old draft PR. New PRs open as normal PRs.

@@ -66,11 +66,17 @@ const STANDARD: Record<string, string | boolean> = {
   merge_commit_title: 'PR_TITLE', merge_commit_message: 'PR_BODY', delete_branch_on_merge: true, has_issues: true,
 }
 
+// Labels read or written less than this long ago are still the labels of the issue.
+const REUSE_MS = 60_000
+
 export function githubTracker(ctx: Ctx, repo: string): Tracker {
   let cachedLogin: string | undefined
   // From the last read or write of this tracker. Only the factory login writes its marker comments and its assignment.
   const comments = new Map<number, Comment[]>()
   const assignees = new Map<number, string[]>()
+  // The labels of the last read or label write, with its time in ms.
+  const labelsSeen = new Map<number, { labels: string[]; at: number }>()
+  const seeLabels = (n: number, labels: string[]): void => { labelsSeen.set(n, { labels, at: ctx.now().getTime() }) }
   const gh = (argv: string[], stdin?: string): Promise<string> =>
     must(ctx, ['gh', ...argv], stdin === undefined ? undefined : { stdin })
   const json = async <T>(argv: string[], stdin?: string): Promise<T> => JSON.parse(await gh(argv, stdin)) as T
@@ -80,7 +86,15 @@ export function githubTracker(ctx: Ctx, repo: string): Tracker {
   const issue = async (n: number): Promise<RawIssue> => {
     const raw = await json<RawIssue>(['api', `repos/${repo}/issues/${n}`])
     assignees.set(n, (raw.assignees ?? []).map(a => a.login))
+    seeLabels(n, raw.labels.map(l => l.name))
     return raw
+  }
+  // A gate can run for minutes between two transitions: labels older than REUSE_MS are read again.
+  const labelsOf = async (n: number): Promise<string[]> => {
+    const seen = labelsSeen.get(n)
+    const age = seen === undefined ? NaN : ctx.now().getTime() - seen.at
+    if (seen !== undefined && age >= 0 && age < REUSE_MS) return seen.labels
+    return (await issue(n)).labels.map(l => l.name)
   }
 
   const t: Tracker = {
@@ -110,8 +124,7 @@ export function githubTracker(ctx: Ctx, repo: string): Tracker {
       return toTicket(raw, list)
     },
     async setState(n, to, opts) {
-      // A fresh read each time: a gate can run for minutes between two transitions.
-      const labels = (await issue(n)).labels.map(l => l.name)
+      const labels = await labelsOf(n)
       const from = stateOf(labels)
       if (from === 'conflict') {
         const found = labels.filter(l => l.startsWith('factory:') && l !== 'factory:pr')
@@ -123,10 +136,12 @@ export function githubTracker(ctx: Ctx, repo: string): Tracker {
       // One write sets the full list, so the issue never shows two status labels or none.
       const next = labels.filter(l => from === null || l !== statusLabel(from)).concat(statusLabel(to))
       await api('PUT', `issues/${n}/labels`, { labels: next })
+      seeLabels(n, next)
       return from
     },
     async addLabel(n, label) {
       await api('POST', `issues/${n}/labels`, { labels: [label] })
+      labelsSeen.delete(n)
     },
     async assign(n, on) {
       const me = await t.login()
@@ -177,6 +192,11 @@ export function githubTracker(ctx: Ctx, repo: string): Tracker {
       // A reused branch can have old closed PRs: take the open one, else the newest. REST lists the newest first.
       const row = rows.find(r => r.state === 'open') ?? rows[0]
       return row ? toPr(row) : null
+    },
+    // shortcut: one page of the 100 last updated closed PRs, upgrade when a ticket merges more than 100 PRs before a sweep sees it.
+    async mergedPrs() {
+      const rows = parseLines<RawPr>(await gh(['api', `repos/${repo}/pulls?state=closed&sort=updated&direction=desc&per_page=100`, '--jq', '.[]']))
+      return rows.map(toPr).filter(p => p.state === 'MERGED')
     },
     async openPr(branch, base, title, body, labels) {
       const r = JSON.parse(await api('POST', 'pulls', { title, head: branch, base, body, draft: false })) as RawPr

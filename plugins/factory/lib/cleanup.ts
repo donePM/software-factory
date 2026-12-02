@@ -3,7 +3,7 @@ import { rmrf } from './exec.ts'
 import { branchName, jobDir, worktreeDir } from './jobfile.ts'
 import { stateOf } from './labels.ts'
 import type { Tracker } from './tracker.ts'
-import type { Ctx, Ticket } from './types.ts'
+import type { Ctx, PrState, Ticket } from './types.ts'
 
 export type Kept = { path: string; reason: string; command: string }
 export type CleanupReport = { removed: string[]; kept: Kept[] }
@@ -124,15 +124,18 @@ export async function sweep(ctx: Ctx, t: Tracker): Promise<SweepReport> {
   const failed = (n: number, e: unknown): void => {
     report.kept.push({ path: jobDir(ctx.root, n), reason: e instanceof Error ? e.message : String(e), command: `/factory:cleanup ${n}` })
   }
+  // The backlog has open tickets and closed docs and needs-human tickets. Only the other folders need a read of their own.
   const tickets = new Map<number, Ticket>()
+  for (const b of await t.backlog()) tickets.set(b.number, b)
   for (const n of new Set([...(await folders(ctx, 'jobs')), ...(await folders(ctx, 'worktrees'))])) {
+    if (tickets.has(n)) continue
     try {
       tickets.set(n, await t.get(n))
     } catch (e) {
       failed(n, e)
     }
   }
-  for (const b of await t.backlog()) if (!tickets.has(b.number)) tickets.set(b.number, b)
+  let merged: Promise<PrState[]> | undefined
 
   for (const [n, ticket] of tickets) {
     try {
@@ -142,10 +145,12 @@ export async function sweep(ctx: Ctx, t: Tracker): Promise<SweepReport> {
         report.docs.push(n)
         continue
       }
-      // shortcut: one PR lookup per ticket, upgrade to one merged-PR list call when the backlog makes cleanup slow.
+      // One list of merged PRs for all active tickets. A hit is checked with findPr: a reused branch can have an old merged PR and a new open PR.
       if (state !== null && state !== 'conflict' && state !== 'done' && state !== 'rejected') {
         const branch = branchName(n)
-        const pr = await t.findPr(branch)
+        merged ??= t.mergedPrs()
+        const hit = (await merged).some(p => p.headRefName === branch)
+        const pr = hit ? await t.findPr(branch) : null
         if (pr?.state === 'MERGED' && pr.headRefName === branch) {
           add(await finishMerged(ctx, t, ticket))
           const next = (await wikiTarget(ctx)) ? 'docs' : 'done'
@@ -159,11 +164,6 @@ export async function sweep(ctx: Ctx, t: Tracker): Promise<SweepReport> {
     } catch (e) {
       failed(n, e)
     }
-  }
-  // The search also finds closed docs jobs with no job folder.
-  // shortcut: one search page of 50 hits, upgrade when more than 50 jobs wait in docs.
-  for (const r of await t.searchIssues('label:"factory:docs"')) {
-    if (stateOf(r.labels) === 'docs' && !report.docs.includes(r.number)) report.docs.push(r.number)
   }
   await ctx.run(['git', 'worktree', 'prune'])
   await ctx.run(['git', 'fetch', '--prune', 'origin'])
