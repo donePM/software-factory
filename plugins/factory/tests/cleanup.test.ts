@@ -330,7 +330,7 @@ test('sweep moves a merged job to docs with a wiki target and keeps it', async (
   expect(r.finished).toEqual(['#9: PR merged on GitHub, set to docs'])
   expect([...r.docs].sort()).toEqual([7, 8, 9])
   expect(r.removed).toEqual([])
-  expect(await finishMerged(ctx, t, await t.get(7))).toEqual({ removed: [], kept: [] })
+  expect(await finishMerged(ctx, t, await t.get(7), 9)).toEqual({ removed: [], kept: [] })
   expect(t.log.filter(l => l.startsWith('state') || l.startsWith('close'))).toEqual(['state 9 docs prMerged'])
 })
 

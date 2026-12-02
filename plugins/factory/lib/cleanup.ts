@@ -96,8 +96,18 @@ export async function cleanupJob(ctx: Ctx, _t: Tracker, n: number, end: 'done' |
 
 export const wikiTarget = async (ctx: Ctx): Promise<boolean> => (await loadConfig(ctx)).docs?.target === 'wiki'
 
+// GitHub closes no PR through the "Closes #<n>" line of the factory PR. So the factory closes a PR ticket itself.
+// pr: the merged factory PR, for the link on a done PR ticket. GitHub can mark the PR ticket merged first: then it stays.
+export async function closeTicket(t: Tracker, ticket: Ticket, end: 'done' | 'rejected', pr?: number | null): Promise<void> {
+  const n = ticket.number
+  if (ticket.state === 'closed') return
+  if (ticket.kind === 'issue') return t.close(n, end)
+  if (end === 'done' && pr != null) await t.comment(n, `The factory merged this change through PR #${pr}.`)
+  if ((await t.prState(n)).state === 'OPEN') await t.closePr(n)
+}
+
 // Call only after GitHub reports the PR on factory/<n> as merged. With a wiki target the job goes to docs and keeps its files.
-export async function finishMerged(ctx: Ctx, t: Tracker, ticket: Ticket): Promise<CleanupReport> {
+export async function finishMerged(ctx: Ctx, t: Tracker, ticket: Ticket, pr: number): Promise<CleanupReport> {
   const n = ticket.number
   const state = stateOf(ticket.labels)
   if (state === 'docs') return { removed: [], kept: [] }
@@ -106,7 +116,7 @@ export async function finishMerged(ctx: Ctx, t: Tracker, ticket: Ticket): Promis
     return { removed: [], kept: [] }
   }
   if (state !== 'done') await t.setState(n, 'done', { prMerged: true })
-  if (ticket.state !== 'closed') await t.close(n, 'done')
+  await closeTicket(t, ticket, 'done', pr)
   return cleanupJob(ctx, t, n, 'done')
 }
 
@@ -152,7 +162,7 @@ export async function sweep(ctx: Ctx, t: Tracker): Promise<SweepReport> {
         const hit = (await merged).some(p => p.headRefName === branch)
         const pr = hit ? await t.findPr(branch) : null
         if (pr?.state === 'MERGED' && pr.headRefName === branch) {
-          add(await finishMerged(ctx, t, ticket))
+          add(await finishMerged(ctx, t, ticket, pr.number))
           const next = (await wikiTarget(ctx)) ? 'docs' : 'done'
           if (next === 'docs') report.docs.push(n)
           report.finished.push(`#${n}: PR merged on GitHub, set to ${next}`)

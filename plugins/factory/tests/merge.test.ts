@@ -32,7 +32,7 @@ const WT8 = '/repo/.factory/worktrees/8'
 const J8: Job = { ...J, issue: 8, title: 'Other', jobDir: DIR8, worktree: WT8, branch: 'factory/8', pr: 10 }
 
 type Other = { n: number; labels: string[]; pr?: Partial<PrState> | null; job?: Partial<Job> }
-type Opts = { job?: Partial<Job>; labels?: string[]; pr?: Partial<PrState>; author?: string; approved?: boolean; closed?: boolean; noMerge?: boolean; prs?: PrState[]; reads?: Partial<PrState>[]; others?: Other[]; stuckLabels?: boolean }
+type Opts = { job?: Partial<Job>; labels?: string[]; pr?: Partial<PrState>; author?: string; approved?: boolean; closed?: boolean; noMerge?: boolean; prs?: PrState[]; reads?: Partial<PrState>[]; others?: Other[]; stuckLabels?: boolean; kind?: 'issue' | 'pr'; ticketPr?: PrState['state'] }
 
 function tracker(o: Opts = {}) {
   const log: string[] = []
@@ -46,7 +46,7 @@ function tracker(o: Opts = {}) {
   let closed = o.closed ?? false
   const comments: Comment[] = [{ id: 1, author: 'op', body: withMarker('intake', intakeComment({ ...J, ...o.job }, INTAKE)), createdAt: at, updatedAt: at }]
   const issue: Ticket = {
-    kind: 'issue', number: 7, title: 'Add thing', body: 'b', author: 'alice', labels: ['factory', ...(o.labels ?? ['factory:approved'])],
+    kind: o.kind ?? 'issue', number: 7, title: 'Add thing', body: 'b', author: 'alice', labels: ['factory', ...(o.labels ?? ['factory:approved'])],
     state: 'open', createdAt: at, url: 'u/7', comments,
   }
   const prTicket: Ticket = { ...issue, number: 9, body: 'Closes #7\n', labels: ['factory:pr', 'type:feat'], comments: [] }
@@ -100,7 +100,10 @@ function tracker(o: Opts = {}) {
       if (other !== undefined) return other.pr === null ? null : { ...pr(), number: other.n + 2, state: 'OPEN', headRefName: b, ...other.pr }
       return o.prs !== undefined ? (o.prs[0] ?? null) : pr()
     },
-    prState: async () => ({ ...pr(), ...o.reads?.shift() }),
+    // #7 as a PR ticket: its own PR, apart from the factory PR #9.
+    prState: async (n: number) => n === 7 ? { ...pr(), number: 7, headRefName: 'feature', state: o.ticketPr ?? 'OPEN' } : { ...pr(), ...o.reads?.shift() },
+    closePr: async (p: number) => { log.push(`closePr ${p}`) },
+    prInfo: async () => ({ author: 'alice', fork: false, headRef: 'feature', headSha: SHA, ci: 'success', diff: '' }),
     approvePr: async (_pr: number, body: string) => { reviews.push(body) },
     prApproved: async (p: number, sha: string) => { log.push(`approved? ${p} ${sha}`); return o.approved === true },
     prReady: async (p: number) => { log.push(`ready ${p}`) },
@@ -684,6 +687,27 @@ test('merge does not close an issue that GitHub already closed', async () => {
   const { ctx, t } = setup({ closed: true })
   await merge(ctx, t, 7)
   expect(t.log).not.toContain('close done')
+})
+
+test('merge closes a PR ticket with a link to the factory PR', async () => {
+  const { ctx, t } = setup({ kind: 'pr' })
+  await merge(ctx, t, 7)
+  expect(t.states).toEqual(['done'])
+  expect(t.posts).toContainEqual(expect.stringContaining('PR #9'))
+  expect(t.log).toContain('closePr 7')
+  expect(t.log).not.toContain('close done')
+})
+
+test('merge does not close a PR ticket that GitHub already marked merged', async () => {
+  const { ctx, t } = setup({ kind: 'pr', ticketPr: 'MERGED' })
+  await merge(ctx, t, 7)
+  expect(t.log).not.toContain('closePr 7')
+})
+
+test('merge of a factory PR merged on GitHub also closes the PR ticket', async () => {
+  const { ctx, t } = setup({ kind: 'pr', pr: { state: 'MERGED', mergeCommit: MERGE } })
+  await merge(ctx, t, 7)
+  expect(t.log).toContain('closePr 7')
 })
 
 test('merge readies a draft PR before the merge', async () => {

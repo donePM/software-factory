@@ -293,6 +293,13 @@ function rejectRun(state: State, pr: number | null, prOpen = true): Run & { orde
   return { ...run, order }
 }
 
+test('a rejection closes a PR ticket as a PR', async () => {
+  const { ctx, t, order } = rejectRun('needs-human', null)
+  ;(await t.get(7)).kind = 'pr'
+  await jobAdvance(ctx, t, { issue: 7, to: 'rejected', reason: 'not needed' })
+  expect(order).toEqual(['comment Rejected: not needed', 'deleteBranch factory/7', 'setState rejected', 'prState 7', 'closePr 7'])
+})
+
 test('a rejection outside intake needs a reason', async () => {
   for (const state of ['needs-human', 'approved', 'needs-info'] as State[]) {
     for (const reason of [undefined, '  \n ']) {

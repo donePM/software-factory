@@ -1,6 +1,6 @@
 import { followState } from './assignee.ts'
 import { loadConfig } from './config.ts'
-import { type CleanupReport, cleanupJob, finishMerged } from './cleanup.ts'
+import { type CleanupReport, cleanupJob, closeTicket, finishMerged } from './cleanup.ts'
 import { FactoryError, must } from './exec.ts'
 import { gateJob } from './gatejob.ts'
 import { intakeComment, jobAdvance, jobSync, reviewedOf, verifyJob } from './job.ts'
@@ -173,7 +173,7 @@ export async function merge(ctx: Ctx, t: Tracker, n: number): Promise<MergeResul
   const { issue, pr: found } = await resolvePair(ctx, t, n)
   // A human merged the PR on GitHub: only the housekeeping is left.
   if (found.state === 'MERGED') {
-    const cleanup = await finishMerged(ctx, t, await t.get(issue))
+    const cleanup = await finishMerged(ctx, t, await t.get(issue), found.number)
     const state = stateOf((await t.get(issue)).labels)
     return { issue, pr: found.number, head: found.headRefOid, mergeCommit: found.mergeCommit, alreadyMerged: true, cleanup, syncs: [], state }
   }
@@ -249,7 +249,7 @@ export async function merge(ctx: Ctx, t: Tracker, n: number): Promise<MergeResul
   await t.setState(issue, next, next === 'docs' ? { prMerged: true } : {})
   await followState(t, [issue, pr.number], next)
   const done = await t.get(issue)
-  if (next === 'done' && done.state !== 'closed') await t.close(issue, 'done')
+  if (next === 'done') await closeTicket(t, done, 'done', pr.number)
   // shortcut: no retry when GitHub gives no merge commit, upgrade when a real run shows null.
   const cleanup = next === 'done' ? await cleanupJob(ctx, t, issue, 'done') : { removed: [], kept: [] }
   return { issue, pr: pr.number, head: sha, mergeCommit: after.mergeCommit, alreadyMerged: false, cleanup, syncs: await syncOthers(ctx, t, issue, base), state: stateOf(done.labels) }

@@ -1,6 +1,6 @@
 import { type Config, loadConfig } from './config.ts'
 import { checkMessage, typeOf } from './conventional.ts'
-import { type CleanupReport, cleanupJob } from './cleanup.ts'
+import { type CleanupReport, cleanupJob, closeTicket } from './cleanup.ts'
 import { FactoryError, must, mkdirp, rmrf } from './exec.ts'
 import { ISSUE_PAGE, parseDocs, type Page } from './docs.ts'
 import { WIKI_GIT, WIKI_TIMEOUT_MS } from './doctor.ts'
@@ -505,7 +505,7 @@ export async function jobAdvance(ctx: Ctx, t: Tracker, input: AdvanceInput): Pro
     if (job.pr !== null && (await t.prState(job.pr)).state === 'OPEN') await t.closePr(job.pr)
     await t.deleteBranch(branchName(n))
     await moveJob(t, job, 'rejected')
-    await t.close(n, 'rejected')
+    await closeTicket(t, ticket, 'rejected')
     return result('rejected', { cleanup: await cleanupJob(ctx, t, n, 'rejected', job.pr ?? undefined) })
   }
 
@@ -515,7 +515,7 @@ export async function jobAdvance(ctx: Ctx, t: Tracker, input: AdvanceInput): Pro
     if ((lastSection(text, 'Reason') ?? '').trim() === '') throw new FactoryError('intake-no-reason', 'intake.md needs a non-empty "## Reason"')
     await upsertIntake()(text)
     await moveJob(t, job, 'rejected')
-    await t.close(n, 'rejected')
+    await closeTicket(t, ticket, 'rejected')
     return result('rejected', { cleanup: await cleanupJob(ctx, t, n, 'rejected') })
   }
 
@@ -765,6 +765,6 @@ async function advanceDocs(ctx: Ctx, t: Tracker, job: Job, ticket: Ticket): Prom
   const links = [...new Set(docs.pages.map(p => `https://github.com/${t.repo}/wiki/${p.name.slice(0, -'.md'.length)}`))]
   await t.upsertComment(n, 'docs', `Docs: ${links.join(', ')}\n\n${text}`)
   await moveJob(t, job, 'done')
-  if (ticket.state !== 'closed') await t.close(n, 'done')
+  await closeTicket(t, ticket, 'done', job.pr)
   return done(job, 'done', { cleanup: await cleanupJob(ctx, t, n, 'done') })
 }
