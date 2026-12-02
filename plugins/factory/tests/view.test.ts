@@ -77,6 +77,30 @@ test('each listed tool writes status.json', async () => {
   expect('/repo/.factory/status.json' in other.files).toBe(false)
 })
 
+const reads = (ctx: { calls: string[][] }) => ctx.calls.filter(c => c[0] === 'gh' && c[2] === OPEN).length
+
+test('two listed tools within 60 s refresh the snapshot once', async () => {
+  const ctx = fakeCtx({ files: files(), replies: backlogReplies() })
+  let now = Date.parse('2026-01-01T00:00:00Z')
+  ctx.now = () => new Date(now)
+  await invoke(stub('job_advance'), ctx, {})
+  now += 59_999
+  await invoke(stub('job_sync'), ctx, {})
+  expect(reads(ctx)).toBe(1)
+  now += 1
+  await invoke(stub('cleanup'), ctx, {})
+  expect(reads(ctx)).toBe(2)
+})
+
+test('status reads the backlog also after a fresh snapshot', async () => {
+  const status = TOOLS.find(t => t.name === 'status')!
+  const ctx = fakeCtx({ files: files({ enabled: false, number: 3 }), replies: backlogReplies() })
+  await invoke(stub('job_create'), ctx, {})
+  const out = await invoke(status, ctx, {})
+  expect(reads(ctx)).toBe(2)
+  expect(out.result).toContain('#42 t42  approved: /factory:merge 42 (https://github.com/o/r/pull/50)')
+})
+
 test('status writes the snapshot from its one backlog read', async () => {
   const status = TOOLS.find(t => t.name === 'status')!
   const ctx = fakeCtx({ files: files({ enabled: false, number: 3 }), replies: backlogReplies() })
@@ -104,7 +128,7 @@ test('a failed snapshot leaves the tool result unchanged', async () => {
       throw new Error('disk full')
     }
     expect(await invoke(def, ctx, {})).toEqual(expected)
-    expect(tried).toEqual(['/repo/.factory/status.json'])
+    expect(tried.filter(p => p !== '/repo/.factory/github-log.jsonl')).toEqual(['/repo/.factory/status.json'])
   }
 })
 
@@ -151,7 +175,8 @@ async function statusLines($: any, on: any, open: Partial<Reply['result']> | und
   }
   return lines
 }
-const each = (surfaces: string[], line: string | undefined) => Object.fromEntries(surfaces.flatMap(s => ENGINE_TOOLS.map(n => [`${s} ${n}`, [line]])))
+// cleanup runs within 60 s after status, so it reads no backlog and sets no line.
+const each = (surfaces: string[], line: string | undefined) => Object.fromEntries(surfaces.map(s => [`${s} status`, [line]]))
 
 // Each listed tool, through invoke with a recording ctx.status.
 async function listedLines(open?: Partial<Reply['result']>) {

@@ -20,7 +20,7 @@ import { setup } from '../lib/setup.ts'
 import { renderStatus, statusData } from '../lib/status.ts'
 import { PANE, paneRows, paneTitle, parseSnapshot, widgetRows } from '../lib/pane.ts'
 import type { PaneRow } from '../lib/pane.ts'
-import { refreshSnapshot, statusPath, writeSnapshot } from '../lib/view.ts'
+import { logRefresh, refreshSnapshot, statusPath, writeSnapshot } from '../lib/view.ts'
 import type { Snapshot } from '../lib/view.ts'
 import type { Tracker } from '../lib/tracker.ts'
 import type { Ctx, State } from '../lib/types.ts'
@@ -142,6 +142,7 @@ export const TOOLS: ToolDef[] = [
     handler: async ctx => {
       const cfg = await loadConfig(ctx)
       const tr = githubTracker(ctx, repoFromUrl(cfg.tracker.url))
+      await logRefresh(ctx)
       const d = await statusData(ctx, tr, cfg)
       // A failed snapshot never fails the tool.
       await writeSnapshot(ctx, tr.repo, cfg, d).catch(() => undefined)
@@ -322,7 +323,7 @@ export async function makeCtx($: any): Promise<Ctx> {
   }
 }
 
-// status writes its snapshot itself, from the data of its text.
+// status writes its snapshot itself, from the data of its text. The others refresh it at most once in REFRESH_MS.
 export const SNAPSHOT_TOOLS = ['job_create', 'job_advance', 'job_sync', 'merge', 'cleanup']
 
 export type ToolOutcome = { result: string } | { isError: true; result: string }

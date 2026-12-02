@@ -1,4 +1,5 @@
 import { loadConfig } from './config.ts'
+import { appendLog, lastTime, readLog } from './ghlog.ts'
 import type { Config } from './config.ts'
 import { githubTracker, repoFromUrl } from './github.ts'
 import { fieldOf, jobDir, parseRoute } from './jobfile.ts'
@@ -73,9 +74,19 @@ export async function writeSnapshot(ctx: Ctx, repo: string, cfg: Config, d: Stat
   ctx.status?.(statusLine(snapshot))
 }
 
+// A refresh reads the backlog. Other tools refresh at most once in this time, status always does.
+export const REFRESH_MS = 60_000
+
+// The log gets the refresh before the reads: a failed refresh also waits REFRESH_MS.
+export async function logRefresh(ctx: Ctx): Promise<void> {
+  await appendLog(ctx, { time: ctx.now().toISOString(), op: 'refresh' }).catch(() => undefined)
+}
+
 // The board stays off: a write for display must not add Backlog cards.
-// shortcut: each refresh reads the backlog again, upgrade to a cache when the rate limit is a problem
 export async function refreshSnapshot(ctx: Ctx): Promise<void> {
+  const age = ctx.now().getTime() - lastTime(await readLog(ctx), e => e.op === 'refresh')
+  if (age >= 0 && age < REFRESH_MS) return
+  await logRefresh(ctx)
   const cfg = await loadConfig(ctx)
   const off: Config = { ...cfg, project: { enabled: false } }
   const tr = githubTracker(ctx, repoFromUrl(cfg.tracker.url))
