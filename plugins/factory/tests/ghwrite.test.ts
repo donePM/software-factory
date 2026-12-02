@@ -121,6 +121,23 @@ test('replay stops at a rate limit and keeps the rest pending in order', async (
   expect((await readLog(ctx)).map(e => [e.status, e.stdin])).toEqual([['superseded', undefined], ['pending', '{"state":"open"}']])
 })
 
+test('a bot write logs the bot, and the replay sends it again with the app token', async () => {
+  const close = ['gh', 'api', '-X', 'PATCH', 'repos/a/b/issues/5', '--input', '-']
+  const ctx = clockCtx([SECONDARY])
+  await must({ ...ctx, writer: 'bot' }, close, { stdin: '{"state":"closed"}' }).catch(() => undefined)
+  expect((await readLog(ctx)).map(e => [e.status, e.bot])).toEqual([['pending', true]])
+  const app: string[] = []
+  ctx.appRun = repo => async argv => {
+    app.push(`${repo} ${argv.join(' ')}`)
+    return { exitCode: 0, stdout: '', stderr: '' }
+  }
+  const before = ctx.calls.length
+  await replayPending(ctx)
+  expect(ctx.calls.length).toBe(before)
+  expect(app).toEqual([`a/b ${close.join(' ')}`])
+  expect((await readLog(ctx)).map(e => e.status)).toEqual(['done'])
+})
+
 test('replay drops a pending write older than one day', async () => {
   const close = ['gh', 'api', '-X', 'PATCH', 'repos/a/b/issues/5', '--input', '-']
   const ctx = clockCtx([{}], { [logPath('/repo')]: pending(close, '{}', '2025-12-30T00:00:00.000Z') })

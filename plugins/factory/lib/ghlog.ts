@@ -11,6 +11,8 @@ export type LogEntry = {
   code?: string
   argv?: string[]
   stdin?: string
+  // The write went out with the app token: the replay sends it with the app token again.
+  bot?: true
 }
 
 export const logPath = (root: string): string => `${root}/.factory/github-log.jsonl`

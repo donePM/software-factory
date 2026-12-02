@@ -87,7 +87,7 @@ async function write(ctx: Ctx, argv: readonly string[], opts: RunOpts | undefine
   if (id === undefined) {
     const issue = /\/(?:issues|pulls)\/(\d+)/.exec(argv.join(' '))
     await quiet(appendLog(ctx, {
-      time, op: 'write', id: key, ...(issue ? { issue: Number(issue[1]) } : {}), status: 'pending', argv: [...argv], ...(opts?.stdin === undefined ? {} : { stdin: opts.stdin }),
+      time, op: 'write', id: key, ...(issue ? { issue: Number(issue[1]) } : {}), status: 'pending', argv: [...argv], ...(opts?.stdin === undefined ? {} : { stdin: opts.stdin }), ...(ctx.writer === 'bot' ? { bot: true as const } : {}),
     }))
   }
   try {

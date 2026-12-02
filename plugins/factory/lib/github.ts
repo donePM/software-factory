@@ -98,8 +98,8 @@ export function githubTracker(ctx: Ctx, repo: string): Tracker {
     gh(['api', '-X', method, `repos/${repo}/${path}`, '--input', '-'], JSON.stringify(body))
   // The factory writes its comments and labels as the app bot. Without the app key or an installation, the gh login writes them.
   // The gh login keeps the operator comments, the assignment (GitHub refuses a bot as assignee), the board, the approval, and the merge.
-  // shortcut: a pending write of the delivery queue goes out again with the gh login; the readers take its comment too.
-  const botCtx: Ctx = { ...ctx, run: ctx.appRun?.(repo) ?? ctx.run }
+  // writer marks its writes in the delivery queue, so a pending write goes out again with the app token.
+  const botCtx: Ctx = { ...ctx, run: ctx.appRun?.(repo) ?? ctx.run, writer: 'bot' }
   const botGh = (argv: string[], stdin: string): Promise<string> => must(botCtx, ['gh', ...argv], { stdin })
   const botApi = (method: string, path: string, body: unknown): Promise<string> =>
     botGh(['api', '-X', method, `repos/${repo}/${path}`, '--input', '-'], JSON.stringify(body))

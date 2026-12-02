@@ -25,7 +25,7 @@ export type Fs = {
   exists(p: string): Promise<boolean>
   list(p: string): Promise<string[]>
 }
-export type Ctx = { run: Run; fs: Fs; root: string; now: () => Date; sleep: (ms: number) => Promise<void>; status?: (text: string | undefined) => void; notify?: (text: string) => Promise<void>; appRun?: (repo: string) => Run; appLogin?: (repo: string) => Promise<string | undefined> }
+export type Ctx = { run: Run; fs: Fs; root: string; now: () => Date; sleep: (ms: number) => Promise<void>; status?: (text: string | undefined) => void; notify?: (text: string) => Promise<void>; appRun?: (repo: string) => Run; appLogin?: (repo: string) => Promise<string | undefined>; writer?: 'bot' }
 
 export type Comment = { id: number; author: string; body: string; createdAt: string; updatedAt: string }
 export type Ticket = {

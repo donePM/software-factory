@@ -57,7 +57,10 @@ export async function replayPending(ctx: Ctx): Promise<void> {
         await markLog(ctx, e.id, 'superseded')
         continue
       }
-      await resend(ctx, e.id, e.argv, e.stdin)
+      // A bot write goes out again with the app token of its repo.
+      const repo = /^repos\/([^/]+\/[^/]+)\//.exec(t.split(' ')[1] ?? '')?.[1]
+      const wctx: Ctx = e.bot === true && repo !== undefined && ctx.appRun !== undefined ? { ...ctx, run: ctx.appRun(repo) } : ctx
+      await resend(wctx, e.id, e.argv, e.stdin)
     } catch (err) {
       if ((err as { code?: string }).code === 'rate-limited') return
     }

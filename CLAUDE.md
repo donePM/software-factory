@@ -146,7 +146,8 @@ This loads the branch code in that process only.
   `.factory/github-log.jsonl` (gitignored) is the delivery queue for GitHub writes: one appended line
   for each write and status change, and the last snapshot refresh. It is append-only; each append and
   each compaction holds the lock folder `.factory/github-log.lock` (atomic mkdir). A write that
-  a rate limit left pending goes out on the next tool call. The issue stays the truth.
+  a rate limit left pending goes out on the next tool call, a bot write (`bot: true`) again with the app token.
+  The issue stays the truth.
 - Images: the `assets_upload` tool commits images below `.factory/jobs/` to
   `<issue>/<round>/<name>` on the orphan branch `factory-assets` (Git Data API,
   no force) and returns raw URLs pinned to the commit SHA.
