@@ -31,7 +31,7 @@ export function replyOf(comments: Comment[], operator: string, design: Design): 
   return pick === null ? { feedback: reply.body } : { draft: pick[1]!.toUpperCase() }
 }
 
-// The images replace their file names in design.md. The images that design.md does not show go below the drafts.
+// The images replace their file names in design.md, and the HTML drafts link their `- File:` lines. The images that design.md does not show go below the drafts.
 export function designComment(n: number, round: number, text: string, upload: AssetsResult | null): string {
   let body = text.trim()
   const extra: string[] = []
@@ -40,6 +40,8 @@ export function designComment(n: number, round: number, text: string, upload: As
     if (body.includes(ref)) body = body.split(ref).join(`](${img.url})`)
     else extra.push(`![${img.name}](${img.url})`)
   }
+  // The HTML drafts stay source files on GitHub: the operator opens or downloads them from the link.
+  for (const page of upload?.pages ?? []) body = body.replace(new RegExp(`^(- File: )${page.name.replace(/[.]/g, '\\.')}[ \t]*$`, 'm'), `$1[${page.name}](${page.url})`)
   const lines = [`Design round: ${round}`, '', body]
   if (extra.length > 0) lines.push('', ...extra)
   if (upload !== null) lines.push('', `Images: ${upload.folder}`)

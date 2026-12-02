@@ -3,12 +3,14 @@ import type { Ctx } from './types.ts'
 
 export const ASSETS_BRANCH = 'factory-assets'
 const IMAGE = /\.(png|jpe?g|gif|webp)$/i
+const HTML = /\.html$/i
 const ROUND = /^[a-z0-9][a-z0-9-]*$/
 
-export type AssetsInput = { issue: number; round: string; files: string[] }
-export type AssetsResult = { sha: string; folder: string; images: { name: string; url: string }[] }
+// html: true also takes the HTML drafts of a design round. The assets_upload tool takes only images.
+export type AssetsInput = { issue: number; round: string; files: string[]; html?: boolean }
+export type AssetsResult = { sha: string; folder: string; images: { name: string; url: string }[]; pages?: { name: string; url: string }[] }
 
-// Only images of the job folders go up: the branch is as public as the repo.
+// Only images and HTML drafts of the job folders go up: the branch is as public as the repo.
 function check(ctx: Ctx, input: AssetsInput): string[] {
   if (!ROUND.test(input.round)) {
     throw new FactoryError('bad-input', `round must match ${ROUND.source}, got ${JSON.stringify(input.round)}`)
@@ -21,7 +23,7 @@ function check(ctx: Ctx, input: AssetsInput): string[] {
       throw new FactoryError('unsafe-path', `refusing to upload ${f}: only files below ${jobs}/ go up`, 'Save the image in the job folder first.')
     }
     const name = path.slice(path.lastIndexOf('/') + 1)
-    if (!IMAGE.test(name)) throw new FactoryError('bad-input', `${name} is not a png, jpg, gif or webp image`)
+    if (!IMAGE.test(name) && !(input.html === true && HTML.test(name))) throw new FactoryError('bad-input', `${name} is not a png, jpg, gif or webp image`)
     if (names.has(name)) throw new FactoryError('bad-input', `two files are named ${name}`, 'Give each image of one call its own name.')
     names.add(name)
     return path
@@ -65,9 +67,12 @@ export async function uploadAssets(ctx: Ctx, repo: string, input: AssetsInput): 
   const sha = await post(ctx, repo, 'git/commits', { message, tree: treeSha, parents: parent === null ? [] : [parent] })
   if (parent === null) await post(ctx, repo, 'git/refs', { ref: `refs/heads/${ASSETS_BRANCH}`, sha })
   else await post(ctx, repo, `git/refs/heads/${ASSETS_BRANCH}`, { sha, force: false }, 'PATCH')
+  const blob = (path: string) => ({ name: path.slice(dir.length + 1), url: `https://github.com/${repo}/blob/${sha}/${path}` })
+  const pages = tree.filter(t => HTML.test(t.path)).map(t => blob(t.path))
   return {
     sha,
     folder: `https://github.com/${repo}/tree/${sha}/${dir}`,
-    images: tree.map(t => ({ name: t.path.slice(dir.length + 1), url: `https://github.com/${repo}/blob/${sha}/${t.path}?raw=true` })),
+    images: tree.filter(t => !HTML.test(t.path)).map(t => { const b = blob(t.path); return { ...b, url: `${b.url}?raw=true` } }),
+    ...(pages.length === 0 ? {} : { pages }),
   }
 }

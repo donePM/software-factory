@@ -146,8 +146,9 @@ See [Developing the factory with the factory](#developing-the-factory-with-the-f
    the job goes to `needs-human`, and `/factory:run <n>` then starts the
    regular process.
    For a job with the surface `ui-new`, the designer first writes 2 or 3 HTML
-   drafts with screenshots. The factory uploads the screenshots, posts a
-   design comment, and sets `needs-design`. Run `/factory:choose <n> <draft>`
+   drafts with screenshots. The factory uploads the screenshots and the HTML
+   drafts, posts a design comment with the images and a link to each HTML
+   draft, and sets `needs-design`. Run `/factory:choose <n> <draft>`
    to choose a draft, or comment what to change and run `/factory:run <n>`
    for a new design round. After `design.maxRounds` rounds (default 2) the job
    goes to `needs-human`. The spec writer writes the spec from the chosen draft.

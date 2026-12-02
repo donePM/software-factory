@@ -1317,6 +1317,8 @@ test('needs-design uploads the screenshots and posts the design comment', async 
   expect(body.startsWith('Design round: 1\n\n## Summary\nTwo drafts.')).toBe(true)
   expect(body).toContain('![Draft A](https://github.com/a/b/blob/c1/7/design-1/draft-a.png?raw=true)')
   expect(body).toContain('![Draft B](https://github.com/a/b/blob/c1/7/design-1/draft-b.png?raw=true)')
+  expect(body).toContain('- File: [draft-a.html](https://github.com/a/b/blob/c1/7/design-1/draft-a.html)')
+  expect(body).toContain('- File: draft-b.html')
   expect(body).toContain('/factory:choose 7 <draft>')
   expect(body).not.toContain('STATUS:')
 })

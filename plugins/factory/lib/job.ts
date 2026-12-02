@@ -643,7 +643,7 @@ async function publish(ctx: Ctx, t: Tracker, old: Job, round: string, title: str
   return job
 }
 
-// The drafts of one design round go to the issue. The screenshots go up to the factory-assets branch.
+// The drafts of one design round go to the issue. The screenshots and the HTML drafts go up to the factory-assets branch.
 async function advanceDesign(ctx: Ctx, t: Tracker, job: Job, ticket: Ticket): Promise<AdvanceResult> {
   const n = job.issue
   const intake = parseIntake(await readRequired(ctx, `${job.jobDir}/intake.md`, 'no-intake', 'Run the intake step first.'))
@@ -654,8 +654,8 @@ async function advanceDesign(ctx: Ctx, t: Tracker, job: Job, ticket: Ticket): Pr
   const fix = 'The designer must write design.md with "STATUS: DONE".'
   const text = await readRequired(ctx, `${dir}/design.md`, 'design-not-done', fix)
   if (firstLine(text).trimEnd() !== 'STATUS: DONE') throw new FactoryError('design-not-done', 'design.md must start with "STATUS: DONE"', fix)
-  const images = (await ctx.fs.list(dir).catch(() => [])).filter(f => /^draft-[a-c](-mobile)?\.png$/.test(f)).sort()
-  const upload = images.length === 0 ? null : await uploadAssets(ctx, t.repo, { issue: n, round: `design-${round}`, files: images.map(f => `${dir}/${f}`) })
+  const files = (await ctx.fs.list(dir).catch(() => [])).filter(f => /^draft-[a-c](-mobile\.png|\.png|\.html)$/.test(f)).sort()
+  const upload = files.length === 0 ? null : await uploadAssets(ctx, t.repo, { issue: n, round: `design-${round}`, files: files.map(f => `${dir}/${f}`), html: true })
   await t.upsertComment(n, 'design', designComment(n, round, inert(text.split(/\r\n|\r|\n/).slice(1).join('\n')), upload))
   await moveJob(t, job, 'needs-design')
   return done(job, 'needs-design')

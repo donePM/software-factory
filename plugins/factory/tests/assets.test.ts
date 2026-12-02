@@ -87,6 +87,16 @@ test('only images below the job folders go up', async () => {
   expect(ctx.calls.length).toBe(0)
 })
 
+test('the HTML drafts go up only with html: true and come back as pages', async () => {
+  const page = `${DIR}/draft-a.html`
+  const ctx = fakeCtx({ replies: [...replies('c1'), { argv: ['openssl', 'base64', '-A', '-in', page], result: { stdout: 'PHA+' } },
+    { argv: ['gh', 'api', '-X', 'POST', 'repos/o/r/git/blobs', '--input', `${page}.blob.json`], result: { stdout: 'blobP' } }] })
+  await expect(uploadAssets(ctx, 'o/r', { issue: 7, round: 'design-1', files: [page] })).rejects.toThrow('image')
+  const r = await uploadAssets(ctx, 'o/r', { issue: 7, round: 'design-1', files: [A, page], html: true })
+  expect(r.images).toEqual([{ name: 'a.png', url: 'https://github.com/o/r/blob/c2/7/design-1/a.png?raw=true' }])
+  expect(r.pages).toEqual([{ name: 'draft-a.html', url: 'https://github.com/o/r/blob/c2/7/design-1/draft-a.html' }])
+})
+
 test('the assets_upload tool reads the repo from the config', async () => {
   const ctx = fakeCtx({ replies: replies('c1') })
   await writeConfig(ctx, defaultConfig('https://github.com/o/r', 'main', []))
