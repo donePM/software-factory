@@ -56,3 +56,27 @@ test('config_set refuses an unknown key and the version', async () => {
   expect((await refusal(tool('config_set').handler(ctx, { key: 'nope', value: 1 }))).code).toBe('unknown-key')
   expect((await refusal(tool('config_set').handler(ctx, { key: 'version', value: 2 }))).code).toBe('unknown-key')
 })
+
+test('config_set project.enabled false keeps the board and returns a hint', async () => {
+  const ctx = fakeCtx()
+  await writeConfig(ctx, { ...defaultConfig(url, 'main', []), project: { enabled: true, number: 3 } })
+  const r = (await tool('config_set').handler(ctx, { key: 'project.enabled', value: false })) as Record<string, unknown>
+  expect(r).toMatchObject({ before: true, after: false, transform: true })
+  expect(r.hint).toContain('project 3 stays')
+  expect(ctx.calls.filter(c => c[1] === 'project')).toEqual([])
+})
+
+test('config_set project.enabled true connects the board', async () => {
+  const ctx = fakeCtx({ replies: [{ argv: ['gh', 'auth', 'status'], result: { stdout: "- Token scopes: 'repo'" } }] })
+  await writeConfig(ctx, defaultConfig(url, 'main', []))
+  const r = (await tool('config_set').handler(ctx, { key: 'project.enabled', value: true })) as Record<string, unknown>
+  expect(r).toMatchObject({ before: false, after: true, transform: true })
+  expect(r.project).toMatchObject({ warnings: ['The gh token has no project scope. Fix: gh auth refresh -s project'] })
+})
+
+test('config_set runs no transform when project.enabled keeps its value', async () => {
+  const ctx = await ctxWithConfig()
+  const r = (await tool('config_set').handler(ctx, { key: 'project.enabled', value: false })) as Record<string, unknown>
+  expect(r.hint).toBeUndefined()
+  expect(r.project).toBeUndefined()
+})

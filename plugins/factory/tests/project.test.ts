@@ -2,7 +2,8 @@ import { expect, test } from 'claude-code/testing'
 import { readJob, renderJob, type BoardIds, type Job } from '../lib/jobfile.ts'
 import { RATE_LIMIT_FIX } from '../lib/exec.ts'
 import { STATUS } from '../lib/labels.ts'
-import { addToBacklog, boardDrift, connectProject, FACTORY_OPTIONS, optionFor, withBoard } from '../lib/project.ts'
+import { addToBacklog, boardDrift, connectProject, FACTORY_OPTIONS, optionFor, switchProject, withBoard } from '../lib/project.ts'
+import { configPath, defaultConfig, type Config } from '../lib/config.ts'
 import type { Tracker } from '../lib/tracker.ts'
 import type { State, Ticket } from '../lib/types.ts'
 import { boardCalls, boardReplies, edit, itemList, ON, onBoard, optionId } from './support/board.ts'
@@ -343,4 +344,27 @@ test('boardDrift explains unknown owner type', async () => {
   expect(lines[0]).toMatch(/^board check failed: /)
   expect(lines[0]).toContain('could not resolve the owner "o"')
   expect(lines[0]).toContain('probable')
+})
+
+const SCOPE = { argv: ['gh', 'auth', 'status'], result: { stdout: "Logged in to github.com account octo\n- Token scopes: 'project', 'repo'" } }
+const cfgWith = (project: Config['project']): Config => ({ ...defaultConfig('https://github.com/o/r', 'main', []), project })
+
+test('switchProject on connects the board, adds each open ticket, and stores a new board number', async () => {
+  const tr = { ...fake(), backlog: async () => [T(7), T(8, 'factory:review')] } as unknown as Tracker
+  const create = { argv: ['gh', 'project', 'create'], result: { stdout: JSON.stringify({ number: 3, id: 'P1', url: 'https://github.com/users/o/projects/3' }) } }
+  const ctx = fakeCtx({ replies: [SCOPE, create, ...boardReplies] })
+  const r = await switchProject(ctx, tr, cfgWith({ enabled: true }))
+  expect(r.hint).toBeUndefined()
+  expect(r.project).toMatchObject({ number: 3, added: 2, warnings: [] })
+  expect(ctx.calls.filter(c => c[2] === 'item-add')).toHaveLength(2)
+  expect(JSON.parse(ctx.files[configPath('/repo')]!).project).toEqual({ enabled: true, number: 3 })
+})
+
+test('switchProject off keeps the board, makes no board call, and gives a hint', async () => {
+  const ctx = fakeCtx()
+  const r = await switchProject(ctx, fake(), cfgWith({ enabled: false, number: 3 }))
+  expect(r.project).toBeUndefined()
+  expect(r.hint).toContain('project 3 stays')
+  expect(ctx.calls).toEqual([])
+  expect(ctx.files[configPath('/repo')]).toBeUndefined()
 })

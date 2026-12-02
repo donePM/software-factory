@@ -14,7 +14,7 @@ import { STATUS, stateOf } from '../lib/labels.ts'
 import { githubTracker, PRIORITIES, repoFromUrl } from '../lib/github.ts'
 import { approve, merge } from '../lib/merge.ts'
 import { planCreate, planFeedback } from '../lib/plan.ts'
-import { addToBacklog, withBoard } from '../lib/project.ts'
+import { addToBacklog, switchProject, withBoard } from '../lib/project.ts'
 import { guardBash, guardMain } from '../lib/guard.ts'
 import { queue } from '../lib/queue.ts'
 import { setup } from '../lib/setup.ts'
@@ -94,9 +94,14 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'config_set',
-    description: 'Set one key of .factory/config.json. key is a dotted path from config_describe, value is its JSON value. Checks the whole config against the schema, writes it, and returns the diff. transform true: the change can need a data move. Refuses an unknown key, the version, and an invalid value.',
+    description: 'Set one key of .factory/config.json. key is a dotted path from config_describe, value is its JSON value. Checks the whole config against the schema, writes it, and returns the diff. transform true: the change can need a data move. project.enabled true connects the board and adds each open ticket (result: project); false keeps the board (result: hint). Refuses an unknown key, the version, and an invalid value.',
     inputSchema: { type: 'object', properties: { key: { type: 'string', minLength: 1 }, value: {} }, required: ['key', 'value'], additionalProperties: false },
-    handler: (ctx, input) => configSet(ctx, { key: input.key, value: input.value }),
+    handler: async (ctx, input) => {
+      const r = await configSet(ctx, { key: input.key, value: input.value })
+      if (r.key !== 'project.enabled' || (r.before === true) === (r.after === true)) return r
+      const cfg = await loadConfig(ctx)
+      return { ...r, ...(await switchProject(ctx, githubTracker(ctx, repoFromUrl(cfg.tracker.url)), cfg)) }
+    },
   },
   {
     name: 'doctor',

@@ -3,7 +3,7 @@ import { FactoryError, must, RATE_LIMIT_FIX } from './exec.ts'
 import { jobDir, readJob, writeJob } from './jobfile.ts'
 import type { BoardIds } from './jobfile.ts'
 import { stateOf } from './labels.ts'
-import type { Config } from './config.ts'
+import { type Config, writeConfig } from './config.ts'
 import type { Tracker } from './tracker.ts'
 import type { Ctx, State, Ticket } from './types.ts'
 
@@ -277,4 +277,21 @@ export async function connectProject(ctx: Ctx, tracker: Tracker, number: number 
     report.warnings.push(warningOf(e))
   }
   return report
+}
+
+export type ProjectSwitch = { project?: ProjectReport; hint?: string }
+
+// The transform of project.enabled. On: connects the board, adds each open ticket, and stores a new board number.
+// Off: keeps the board and its cards, and gives a hint.
+export async function switchProject(ctx: Ctx, tracker: Tracker, cfg: Config): Promise<ProjectSwitch> {
+  const p = cfg.project
+  if (p?.enabled !== true) {
+    const which = p?.number === undefined ? 'The project board' : `The project ${p.number}`
+    return { hint: `${which} stays on GitHub with its cards. The factory does not update it any more. To use it again, set project.enabled to true.` }
+  }
+  const project = await connectProject(ctx, tracker, p.number)
+  if (project.number !== undefined && project.number !== p.number) {
+    await writeConfig(ctx, { ...cfg, project: { ...p, number: project.number } })
+  }
+  return { project }
 }
