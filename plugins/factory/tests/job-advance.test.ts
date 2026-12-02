@@ -201,6 +201,27 @@ test('needs-human from fastlane needs a reason', async () => {
   expect(t.posts).toEqual(['Factory stopped: fastlane gate failed'])
 })
 
+const OVER = 'VERDICT: FAIL\n\n## Summary\n\n1 of 1 steps passed. Round: fastlane.\n\n## Fastlane limit\n- 4 files changed. The limit is 3.\n'
+
+test('spec from fastlane over the diff limit keeps the commit and goes to the regular process', async () => {
+  const { ctx, t } = inFastlane({ [`${DIR}/fastlane/checks.md`]: OVER })
+  const r = await jobAdvance(ctx, t, { issue: 7, to: 'spec', from: 'fastlane' })
+  expect(r.state).toBe('spec')
+  expect(t.states).toEqual(['spec'])
+  expect(t.posts).toEqual(['Fastlane limit exceeded:\n- 4 files changed. The limit is 3.\n\nThe job goes to the regular process. The fastlane commit stays on factory/7.'])
+  expect((await readJob(ctx, 7)).route).toEqual(route(parseIntake(FAST), JSON.parse(cfgOf())))
+  expect(count(ctx, 'git', '-C', WT, 'reset')).toBe(0)
+})
+
+test('spec from fastlane is refused without a fastlane limit in the gate result', async () => {
+  const cases: Record<string, string>[] = [{}, { [`${DIR}/fastlane/checks.md`]: 'VERDICT: FAIL\n\n## Summary\n\n0 of 1 steps passed.\n' }]
+  for (const files of cases) {
+    const { ctx, t } = inFastlane(files)
+    await rejects(jobAdvance(ctx, t, { issue: 7, to: 'spec' }), 'fastlane-within-limit')
+    expect(t.states).toEqual([])
+  }
+})
+
 test('spec writes the route into job.md and the intake comment', async () => {
   const { ctx, t } = setup('intake', { route: {} })
   const r = await jobAdvance(ctx, t, { issue: 7, to: 'spec' })

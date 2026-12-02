@@ -93,7 +93,10 @@ This loads the branch code in that process only.
   An intake with `LANE: fastlane` goes to `fastlane`: the fastlane agent runs only the
   `## Fastlane plan` and writes `fastlane.md`. The gate runs as round `fastlane`
   (`<jobDir>/fastlane/checks.md`), and `job_advance` with `to: approved` pushes and opens the PR.
-  No spec and no reviews run. A failure goes to `needs-human`.
+  No spec and no reviews run. The fastlane gate also checks the diff limit
+  (`fastlane.maxFiles` 3, `fastlane.maxLines` 30, no migration or dependency file).
+  Over the limit, `job_advance` with `to: spec` sends the job to the regular process and keeps the commit.
+  Another failure goes to `needs-human`.
   Only the findings that the operator picks become issues through `issue_create`.
   With `docs.target: wiki`, the merge sets `docs`. `job_sync` clones
   the wiki into `<jobDir>/wiki`. The documenter reads it and writes `docs.md` with

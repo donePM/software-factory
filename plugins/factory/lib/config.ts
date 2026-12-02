@@ -26,6 +26,8 @@ export type Config = {
   docs?: { target: 'docs' | 'wiki'; path?: string }
   // hold false: a job in approved or needs-human does not hold new issues.
   queue?: { hold?: boolean }
+  // The diff limit of the fastlane gate.
+  fastlane?: { maxFiles?: number; maxLines?: number }
 }
 
 // Sets a dotted key. Creates the missing parent objects, so the key order follows the schema.

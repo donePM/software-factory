@@ -52,3 +52,14 @@ test('validateConfig rejects a value outside the options of the schema', () => {
   expect(validateConfig({ ...c, tracker: { type: 'gitlab', url } })).toEqual(['tracker must be { type: "github", url }'])
   expect(validateConfig({ ...c, merge: { method: 'squash' } })).toEqual(['merge.method must be "merge"'])
 })
+
+test('the fastlane diff limit defaults to 3 files and 30 lines', () => {
+  expect(defaultConfig(url, 'main', []).fastlane).toEqual({ maxFiles: 3, maxLines: 30 })
+  const c = defaultConfig(url, 'main', [])
+  expect(validateConfig({ ...c, fastlane: { maxFiles: 0, maxLines: 'x' } })).toEqual([
+    'fastlane.maxFiles must be an integer of 1 or more',
+    'fastlane.maxLines must be an integer of 1 or more',
+  ])
+  const { fastlane: _, ...without } = c
+  expect(validateConfig(without)).toEqual([])
+})

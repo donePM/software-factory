@@ -396,6 +396,11 @@ export async function jobAdvance(ctx: Ctx, t: Tracker, input: AdvanceInput): Pro
     if (from === 'needs-human' && job.round > 0 && !specAsked(ticket, await t.login(), job.round)) {
       throw new FactoryError('bad-state', `round ${job.round} has started`, 'Call job_advance with to: build.')
     }
+    // A fastlane over its diff limit goes to the regular process. The fastlane commit stays as the start point.
+    const limit = from === 'fastlane' ? (lastSection((await readIfExists(ctx, `${dir}/fastlane/checks.md`)) ?? '', 'Fastlane limit') ?? '').trim() : ''
+    if (from === 'fastlane' && limit === '') {
+      throw new FactoryError('fastlane-within-limit', `${dir}/fastlane/checks.md has no "## Fastlane limit"`, 'Only a fastlane over its diff limit goes to spec. Call job_advance with to: needs-human and a reason.')
+    }
     const text = await intakeText()
     const intake = parseIntake(text)
     if (intake.decision !== 'ACCEPT') throw new FactoryError('intake-not-accept', `intake.md says ${intake.decision}`, 'Only an ACCEPT intake goes to spec.')
@@ -403,6 +408,7 @@ export async function jobAdvance(ctx: Ctx, t: Tracker, input: AdvanceInput): Pro
     await writeJob(ctx, job)
     await upsertIntake()(text)
     if (from === 'needs-human' && job.round === 0) await rmrf(ctx, `${dir}/spec.md`) // the spec-writer writes a new spec
+    if (limit !== '') await t.comment(n, `Fastlane limit exceeded:\n${limit}\n\nThe job goes to the regular process. The fastlane commit stays on ${job.branch}.`)
     await moveJob(t, job, 'spec')
     return result('spec')
   }

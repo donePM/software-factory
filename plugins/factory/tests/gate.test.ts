@@ -533,3 +533,58 @@ test('the start step gets the job port as PORT', async () => {
   expect(setup.find(r => r.argv === 'sh -c node server.js')).toBeDefined()
   expect(setup.filter(r => r.env !== undefined)).toEqual([])
 })
+
+const numstat = (out: string): Reply[] => [{ argv: git('diff', '--numstat'), result: { stdout: out } }, ...baseReplies()]
+
+test('a fastlane gate passes within the diff limit', async () => {
+  const ctx = make({ replies: numstat('2\t1\tREADME.md\x003\t0\tsrc/a.ts\x00') })
+  const r = await runGate(ctx, { worktree: WT, round: 'fastlane', base: BASE })
+  expect(r.fastlaneLimit).toEqual([])
+  expect(r.verdict).toBe('PASS')
+  expect(ctx.calls).toContainEqual(git('diff', '--numstat', '--no-renames', '-z', `${BASE}...HEAD`))
+})
+
+test('a fastlane gate fails over the file limit', async () => {
+  const ctx = make({ replies: numstat('1\t0\ta.md\x001\t0\tb.md\x001\t0\tc.md\x001\t0\td.md\x00') })
+  const r = await runGate(ctx, { worktree: WT, round: 'fastlane', base: BASE })
+  expect(r.verdict).toBe('FAIL')
+  expect(r.fastlaneLimit).toEqual(['4 files changed. The limit is 3.'])
+  expect(r.report).toContain('## Fastlane limit\n- 4 files changed. The limit is 3.')
+})
+
+test('a fastlane gate fails over the line limit and counts added and deleted lines', async () => {
+  const ctx = make({ replies: numstat('20\t11\tsrc/a.ts\x00-\t-\tlogo.png\x00') })
+  const r = await runGate(ctx, { worktree: WT, round: 'fastlane', base: BASE })
+  expect(r.verdict).toBe('FAIL')
+  expect(r.fastlaneLimit).toEqual(['31 lines changed. The limit is 30.'])
+})
+
+test('a fastlane gate reads the limit from the config', async () => {
+  const over = { fastlane: { maxFiles: 1, maxLines: 5 } }
+  const ctx = make({ files: { '/repo/.factory/config.json': cfg(undefined, over) }, replies: numstat('3\t3\ta.md\x00') })
+  const r = await runGate(ctx, { worktree: WT, round: 'fastlane', base: BASE })
+  expect(r.fastlaneLimit).toEqual(['6 lines changed. The limit is 5.'])
+})
+
+for (const f of ['database/migrations/2026_01_01_add.php', 'db/migrate/1_add.rb', 'src/Migrations/V2.sql']) {
+  test(`a fastlane gate fails on the migration ${f}`, async () => {
+    const r = await runGate(make({ replies: numstat(`1\t0\t${f}\x00`) }), { worktree: WT, round: 'fastlane', base: BASE })
+    expect(r.verdict).toBe('FAIL')
+    expect(r.fastlaneLimit).toEqual([`Migration changed: ${f}`])
+  })
+}
+
+for (const f of ['package-lock.json', 'sub/pnpm-lock.yaml', 'yarn.lock', 'composer.lock', 'go.mod', 'go.sum', 'Cargo.lock', 'requirements.txt', 'Gemfile.lock', 'uv.lock']) {
+  test(`a fastlane gate fails on the dependency file ${f}`, async () => {
+    const r = await runGate(make({ replies: numstat(`1\t1\t${f}\x00`) }), { worktree: WT, round: 'fastlane', base: BASE })
+    expect(r.verdict).toBe('FAIL')
+    expect(r.fastlaneLimit).toEqual([`Dependency file changed: ${f}`])
+  })
+}
+
+test('a regular round has no diff limit', async () => {
+  const ctx = make({ replies: numstat('99\t0\ta.md\x00') })
+  const r = await runGate(ctx, { worktree: WT, round: 'round-1', base: BASE })
+  expect(r.fastlaneLimit).toEqual([])
+  expect(ctx.calls.some(c => c.includes('--numstat'))).toBe(false)
+})

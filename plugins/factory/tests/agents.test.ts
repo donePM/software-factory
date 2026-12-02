@@ -1046,3 +1046,10 @@ test('pipeline sends a fastlane intake to the fastlane agent and its gate', () =
   expect(PIPELINE_INTAKE).toContain('start `factory:gate-runner` with `<jobDir>/fastlane`')
   expect(TEXTS['agents/gate-runner.md']).toContain('{ "issue": <n>, "round": "fastlane" }')
 })
+
+test('pipeline sends a fastlane over its diff limit to spec', () => {
+  const gate = block(['pipeline.md'], 'In the state `fastlane`', 'Else read the first line')
+  expect(gate).toContain('`## Fastlane limit` section')
+  expect(gate).toContain('Call `job_advance` with `to: spec`.')
+  expect(gate.indexOf('`to: spec`')).toBeLessThan(gate.indexOf('`to: needs-human`'))
+})

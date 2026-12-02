@@ -1,4 +1,4 @@
-import { loadConfig, type StackRef } from './config.ts'
+import { type Config, loadConfig, type StackRef } from './config.ts'
 import { checkMessage } from './conventional.ts'
 import { FactoryError } from './exec.ts'
 import { TYPES_FIX, TYPES_MISSING_EXIT } from './stacks/claude-plugin.ts'
@@ -22,6 +22,8 @@ export type GateResult = {
   missingStacks: string[]
   // Problems of the host, not of the branch. The builder cannot fix them.
   host: string[]
+  // Only round fastlane: each break of the diff limit. Not empty sends the job to the regular process.
+  fastlaneLimit: string[]
   report: string
 }
 
@@ -163,6 +165,36 @@ async function unpinnedActions(ctx: Ctx, wt: string): Promise<string[]> {
   return out
 }
 
+// shortcut: package.json, Cargo.toml, composer.json and pyproject.toml also hold the version of a bump, so only lock files
+// and pure dependency lists count; upgrade when a fastlane adds a dependency without a lock file
+const DEPENDENCY_FILE = /(^|\/)(package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|composer\.lock|Cargo\.lock|go\.mod|go\.sum|Gemfile|Gemfile\.lock|poetry\.lock|uv\.lock|Pipfile|Pipfile\.lock|requirements[^/]*\.txt)$/
+const MIGRATION = /(^|\/)(migrations?|migrate)\//i
+
+// Checks a fastlane diff against the limit of the config (default 3 files, 30 lines), and for migrations and dependency files.
+// Protected paths fail every gate, so they are not a break of this limit.
+async function fastlaneLimit(ctx: Ctx, wt: string, base: string, cfg: Config): Promise<string[]> {
+  const maxFiles = cfg.fastlane?.maxFiles ?? 3
+  const maxLines = cfg.fastlane?.maxLines ?? 30
+  const rows = (await git(ctx, wt, ['diff', '--numstat', '--no-renames', '-z', `${base}...HEAD`])).split('\0').filter(r => r !== '')
+  const out: string[] = []
+  let lines = 0
+  const files: string[] = []
+  for (const row of rows) {
+    const [added = '', deleted = '', ...rest] = row.split('\t')
+    const path = rest.join('\t')
+    files.push(path)
+    // A binary file shows "-": it counts as a file, not as lines.
+    lines += (Number(added) || 0) + (Number(deleted) || 0)
+  }
+  if (files.length > maxFiles) out.push(`${files.length} files changed. The limit is ${maxFiles}.`)
+  if (lines > maxLines) out.push(`${lines} lines changed. The limit is ${maxLines}.`)
+  for (const f of files) {
+    if (MIGRATION.test(f)) out.push(`Migration changed: ${f}`)
+    else if (DEPENDENCY_FILE.test(f)) out.push(`Dependency file changed: ${f}`)
+  }
+  return out
+}
+
 const cell = (s: string): string => s.replace(/\|/g, '\\|').replace(/\n/g, ' ')
 
 export async function runGate(ctx: Ctx, input: GateInput): Promise<GateResult> {
@@ -215,6 +247,7 @@ export async function runGate(ctx: Ctx, input: GateInput): Promise<GateResult> {
   let prot: string[] = []
   let dirty: string[] = []
   let runnerFiles: string[] = []
+  let limit: string[] = []
   if (base !== undefined) {
     dirty = await dirtyTree(ctx, wt, cfg.protectedPaths, ['.', ...ds.map(d => d.path)])
     const log = await git(ctx, wt, ['log', '--first-parent', '--no-merges', '--format=%H%x00%B%x1e', `${base}..HEAD`])
@@ -227,6 +260,7 @@ export async function runGate(ctx: Ctx, input: GateInput): Promise<GateResult> {
     const changed = (await git(ctx, wt, ['diff', '--name-only', '--no-renames', '-z', `${base}...HEAD`])).split('\0').filter(l => l !== '')
     prot = changed.filter(f => cfg.protectedPaths.includes(f))
     runnerFiles = changed.filter(f => RUNNER_FILE.test(f))
+    if (input.round === 'fastlane') limit = await fastlaneLimit(ctx, wt, base, cfg)
   }
   const titleProblem = input.prTitle === undefined ? null : checkMessage(input.prTitle)
   const changedScripts = [...new Set([...(await scriptsChanged(ctx, wt, ds, read)), ...runnerFiles])]
@@ -234,7 +268,7 @@ export async function runGate(ctx: Ctx, input: GateInput): Promise<GateResult> {
   const red = steps.filter(s => s.exitCode !== 0)
   // A job gate needs the configured stacks: with none, a branch could drop a stack and its checks.
   const noStacks = input.jobDir !== undefined && refs.length === 0
-  const verdict = red.length + stale.length + unpinned.length + commits.length + prot.length + dirty.length + changedScripts.length + missingStacks.length > 0 || steps.length === 0 || titleProblem !== null || noStacks ? 'FAIL' : 'PASS'
+  const verdict = red.length + stale.length + unpinned.length + commits.length + prot.length + dirty.length + changedScripts.length + missingStacks.length + limit.length > 0 || steps.length === 0 || titleProblem !== null || noStacks ? 'FAIL' : 'PASS'
 
   const lines: string[] = [`VERDICT: ${verdict}`, '', '## Summary', '']
   lines.push(`${steps.length - red.length} of ${steps.length} steps passed. Round: ${input.round}.`, '')
@@ -256,6 +290,7 @@ export async function runGate(ctx: Ctx, input: GateInput): Promise<GateResult> {
   if (steps.length === 0) lines.push('', '## No steps', '- No step ran.')
   if (noStacks) lines.push('', '## No stacks', '- .factory/config.json lists no stacks. Run /factory:setup to write them.')
   if (changedScripts.length > 0) lines.push('', '## Scripts changed', ...changedScripts.map(p => `- ${p}`))
+  if (limit.length > 0) lines.push('', '## Fastlane limit', ...limit.map(l => `- ${l}`))
   const report = `${lines.join('\n')}\n`
 
   const dir = input.jobDir === undefined ? `${ctx.root}/.factory/gate/setup` : `${input.jobDir}/${input.round}`
@@ -265,7 +300,7 @@ export async function runGate(ctx: Ctx, input: GateInput): Promise<GateResult> {
   await ctx.fs.write(`${dir}/checks.md`, report)
   await ctx.fs.write(logPath, `${old ?? ''}## Attempt ${k}\n\n${outputs.join('\n\n')}\n\n`)
 
-  const result: GateResult = { verdict, steps, badCommits: commits, protected: prot, scriptsChanged: changedScripts, missingStacks, host, report }
+  const result: GateResult = { verdict, steps, badCommits: commits, protected: prot, scriptsChanged: changedScripts, missingStacks, host, fastlaneLimit: limit, report }
   if (titleProblem !== null) result.title = titleProblem
   return result
 }

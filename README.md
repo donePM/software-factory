@@ -126,9 +126,13 @@ See [Developing the factory with the factory](#developing-the-factory-with-the-f
    For a very small low-risk job (a typo, a version bump, one constant), the
    intake writes `LANE: fastlane` and a `## Fastlane plan`. Then the fastlane
    agent runs only this plan and commits. No spec and no reviews run. On a
-   green gate the factory pushes, opens the PR, and sets `approved`. When the
-   plan or the gate fails, the job goes to `needs-human`, and `/factory:run <n>`
-   then starts the regular process.
+   green gate the factory pushes, opens the PR, and sets `approved`. The
+   fastlane gate also checks a diff limit: at most `fastlane.maxFiles` files (3)
+   and `fastlane.maxLines` lines (30), and no migration or dependency file. A
+   larger job goes to `spec` and the regular process, and the fastlane commit
+   stays as its start point. When the plan or the gate fails in another way,
+   the job goes to `needs-human`, and `/factory:run <n>` then starts the
+   regular process.
 3. **Gate.** The gate runs the stack steps (format, lint, types, tests), the
    Conventional Commits check, and the protected-path check. It always uses
    the config and plugin of your main checkout, never the branch. For node,

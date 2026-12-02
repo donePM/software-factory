@@ -225,6 +225,9 @@ A fastlane job never goes back to a builder.
 - `VERDICT: PASS`: call `job_advance` with `to: approved`. It pushes, opens the
   PR, and reuses the result of the gate-runner at the same HEAD. Then follow the
   last part of "approver finished", from "The result has `autoMerge: true`".
+- `VERDICT: FAIL` and `checks.md` has a `## Fastlane limit` section: the job is
+  too large for the fastlane. Call `job_advance` with `to: spec`. The fastlane
+  commit stays on the branch. Start `factory:spec-writer`.
 - `VERDICT: FAIL`: call `job_advance` with `to: needs-human` and the reason
   `fastlane gate failed: <names of the failed steps>`.
 
