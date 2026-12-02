@@ -196,8 +196,10 @@ export async function runGate(ctx: Ctx, input: GateInput): Promise<GateResult> {
     const r = await ctx.run(s.argv, { cwd: s.cwd, timeoutMs: STEP_TIMEOUT_MS })
     steps.push({ ...s, exitCode: r.exitCode, ms: ctx.now().getTime() - t0 })
     if (s.stack === 'claude-plugin' && s.name === 'typecheck') {
-      const m = /engine types: used (\S+), wanted (\S+)/.exec(r.stdout)
-      if (m) engine.push(m[1] === m[2] ? `Engine types: ${m[1]}.` : `Engine types: ${m[1]}. Note: \`claude --version\` is ${m[2]}, so the gate used the types of ${m[1]}.`)
+      const m = /engine types: used (\S+|committed \S+), wanted (\S+)/.exec(r.stdout)
+      const committed = m?.[1]?.startsWith('committed ') ? m[1].slice('committed '.length) : undefined
+      if (m && committed) engine.push(`Engine types: committed \`${committed}\`. Note: no bundled types exist for \`claude --version\` ${m[2]}, so the gate used the committed file.`)
+      else if (m) engine.push(m[1] === m[2] ? `Engine types: ${m[1]}.` : `Engine types: ${m[1]}. Note: \`claude --version\` is ${m[2]}, so the gate used the types of ${m[1]}.`)
       if (r.exitCode === TYPES_MISSING_EXIT) {
         const wanted = /engine types not found for ([^,\s]+),/.exec(r.stderr)?.[1] ?? 'unknown'
         host.push(`${s.name} (${s.stack}): engine types not found for ${wanted}. Found: none. ${TYPES_FIX}`)

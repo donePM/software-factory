@@ -187,6 +187,15 @@ test('checks.md names the engine types version', async () => {
   expect(r.report).not.toContain('Note:')
 })
 
+test('a fallback to the committed engine types is noted with the wanted version', async () => {
+  const r = await runGate(tsPlugin(0, 'engine types: used committed .github/types/claude-code.d.ts, wanted 2.1.334\n', ''), { worktree: WT, round: 'setup' })
+  expect(r.verdict).toBe('PASS')
+  expect(r.host).toEqual([])
+  expect(r.report).toContain(
+    '\n\nEngine types: committed `.github/types/claude-code.d.ts`. Note: no bundled types exist for `claude --version` 2.1.334, so the gate used the committed file.\n',
+  )
+})
+
 test('a missing engine types file is a host problem', async () => {
   const r = await runGate(tsPlugin(69, '', 'engine types not found for 2.1.326, found: none: x\n'), { worktree: WT, round: 'setup' })
   expect(r.verdict).toBe('FAIL')

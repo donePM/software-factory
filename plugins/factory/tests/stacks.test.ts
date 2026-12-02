@@ -74,6 +74,14 @@ test('typesSource falls back to the newest bundled version', () => {
   expect(s).toContain(`cp "$f" ${P}/.claude-plugin/types/claude-code/index.d.ts`)
 })
 
+test('typesSource falls back to the committed types when no bundled types exist', () => {
+  const s = typesSource(P)
+  const committed = '[ -n "$f" ] || { [ -f .github/types/claude-code.d.ts ] && f=.github/types/claude-code.d.ts && u="committed .github/types/claude-code.d.ts"; }; '
+  expect(s).toContain(committed)
+  expect(s.indexOf(committed)).toBeGreaterThan(s.indexOf('/private/tmp/claude-*/bundled-skills/"$u"/'))
+  expect(s.indexOf(committed)).toBeLessThan(s.indexOf('engine types not found'))
+})
+
 test('typesSource exits 69 with the fix when the engine types are missing', () => {
   const s = typesSource(P)
   expect(TYPES_MISSING_EXIT).toBe(69)
@@ -123,7 +131,7 @@ test('requires asks for tsc only with a tsconfig', () => {
 test('requires checks the bundled engine types for a plugin with tsconfig', () => {
   const r = claudePlugin.requires(det(P, 'plugin', ['claude', 'tsc'])).find(x => x.cmd === 'sh')!
   expect(r.versionArgs[0]).toBe('-c')
-  expect(r.versionArgs[1]).toBe('ls /private/tmp/claude-*/bundled-skills/*/*/plugin-authoring/types/claude-code.d.ts >/dev/null 2>&1')
+  expect(r.versionArgs[1]).toBe('ls /private/tmp/claude-*/bundled-skills/*/*/plugin-authoring/types/claude-code.d.ts >/dev/null 2>&1 || [ -f .github/types/claude-code.d.ts ]')
   expect(r.versionArgs[1]).toContain('plugin-authoring/types/claude-code.d.ts')
   expect(r.fix).toBe('Restart Claude Code so that the session runs the installed CLI version. Then open the plugin-authoring skill once.')
 })
