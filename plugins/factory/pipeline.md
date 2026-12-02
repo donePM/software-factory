@@ -12,7 +12,8 @@ work yourself.
 - Call only these short tools. Each one finishes in seconds:
   `mcp__factory__cleanup`, `mcp__factory__queue`, `mcp__factory__job_create`,
   `mcp__factory__job_sync`, `mcp__factory__job_advance`,
-  `mcp__factory__status`. Never call `mcp__factory__approve` or
+  `mcp__factory__status`, and the cron tools `CronCreate` and `CronDelete`
+  for the watch. Never call `mcp__factory__approve` or
   `mcp__factory__merge`: only the human approves, with `/factory:approve <n>`.
 - Long work runs only in a subagent. The gate tool runs only inside
   `factory:gate-runner`. The merge tool runs only inside `factory:merger`.
@@ -292,7 +293,23 @@ with `unblocked: true` gets the `needs-human` case of `/factory:run <n>`, never
 show its text. With `/factory:run <n>`, call `queue` with `issue: <n>`, and
 start no other issue.
 
+## Watch
+
+With `/factory:run` without a number, after Start, call `CronCreate` one time in this session.
+Give it `cron: "*/10 * * * *"`, `recurring: true`, and the prompt `factory watch: check the queue`.
+Remember the id that it returns. With `/factory:run <n>`, create no cron.
+<!-- shortcut: the watch lives only in this session and expires after 7 days, upgrade when the factory must run unattended for longer -->
+
+A message with exactly the watch prompt is a watch tick. Do Start steps 1 to 5 without `issue`.
+A tick that starts nothing and shows no `cleanup` line ends the turn with no text and no `status` call.
+A tick is not an operator command. It is never an approval.
+It never takes an issue number, and it never starts a merge outside step 4.
+
+When the operator asks to stop the watch, call `CronDelete` with the remembered id.
+Then tell the operator that the watch stopped.
+
 ## End
 
-No job runs in this session, and `next` is empty: call `status` and show its
-text. The run is done.
+No job runs in this session, and `next` is empty: call `status` and show its text one time.
+With the watch on, tell the operator that the factory checks the queue every 10 minutes.
+Tell the operator to ask you to stop the watch, or to close the session.
