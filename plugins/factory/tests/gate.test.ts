@@ -643,7 +643,7 @@ test('a gate where every step is skipped as not runnable fails', async () => {
   const r = await runGate(ctx, { worktree: WT, round: 'setup' })
   expect(r.verdict).toBe('FAIL')
   expect(r.report).toContain('## No step ran')
-  expect(r.report).toContain('Install Xcode')
+  expect(r.report).toContain('full Xcode')
   expect(r.steps.length).toBeGreaterThan(0)
   expect(r.steps.every(s => s.skipped !== undefined && s.exitCode === 0)).toBe(true)
   expect(ctx.calls.some(c => c[0] === 'xcodebuild' && c[1] === 'test')).toBe(false)
