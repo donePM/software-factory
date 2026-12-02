@@ -1,6 +1,7 @@
 import type { EngineInterface, HookFailure, Register, RenderElement, UiPressArgument } from 'claude-code'
 import { FactoryError } from '../lib/exec.ts'
 import { issueCreate, issueSearch } from '../lib/add.ts'
+import { appCreate } from '../lib/app.ts'
 import { uploadAssets } from '../lib/assets.ts'
 import { cleanupJob, sweep } from '../lib/cleanup.ts'
 import { issueComment } from '../lib/comment.ts'
@@ -148,6 +149,12 @@ export const TOOLS: ToolDef[] = [
       additionalProperties: false,
     },
     handler: (ctx, input) => setup(ctx, { apply: input.apply, baseBranch: input.baseBranch, concurrency: input.concurrency, project: input.project, language: input.language, docs: input.docs, license: input.license }),
+  },
+  {
+    name: 'app_create',
+    description: 'Create a GitHub App for the factory with the manifest flow (macOS only). Without code: writes .factory/app/manifest.html, opens it in the browser, and returns the next step. With code (the code value, or the whole URL from the address bar after "Create GitHub App"): gets the app from GitHub and keeps its private key in the macOS keychain, never in a file. Returns the app url and the installUrl.',
+    inputSchema: { type: 'object', properties: { code: { type: 'string', minLength: 1, maxLength: 2000 } }, additionalProperties: false },
+    handler: (ctx, input) => appCreate(ctx, { code: input.code }),
   },
   {
     name: 'gate',

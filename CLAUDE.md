@@ -82,6 +82,8 @@ This loads the branch code in that process only.
   `makeCtx` wraps the run with `withToken` (`lib/token.ts`): each `gh` and `git` call
   gets its GitHub token from one token source (`login` reads `gh auth token`; `app`
   and `hosted` come later), as `GH_TOKEN` and a git credential helper for github.com.
+  `app_create` (`lib/app.ts`, `/factory:setup bot`) creates a GitHub App with the manifest
+  flow and keeps its private key only in the macOS keychain (`security -i` on stdin), never in a file.
 - `plugins/factory/pipeline.md` is the main session's event loop. `/factory:run`
   reads it. The main session starts agents in the background, reacts to their
   notifications, and calls only short tools (`cleanup`, `queue`, `job_create`,

@@ -8,6 +8,13 @@ Plugin root: `${CLAUDE_PLUGIN_ROOT}`
 You guide the user through setup. Use plain words. The user may not be a developer.
 Follow `${CLAUDE_PLUGIN_ROOT}/ste.md` for all text to the user.
 
+When the user typed `/factory:setup bot`, do only these steps:
+1. Call the tool `mcp__factory__app_create` with no `code`. It opens a page in the browser.
+2. Tell the user to click "Create GitHub App" in the browser. GitHub then opens the repo page. Ask the user to paste the URL from the address bar.
+3. Call `mcp__factory__app_create` with `code` set to the pasted text.
+4. Tell the user that the private key is in the macOS keychain and never in a file. Show the `url` of the app. Tell the user to open the `installUrl` and install the app on this repo.
+5. On an error, show its message and its `fix`. Stop.
+
 1. Call the tool `mcp__factory__setup` with `apply: false`. This writes nothing.
 2. Read the `checks`. For each check with `ok: false`, explain the problem in one or two simple sentences. Then give its `fix`.
    - Run an install command only after the user agrees.

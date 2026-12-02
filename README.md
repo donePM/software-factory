@@ -217,6 +217,13 @@ The default answer is no. Run `/factory:setup project` to turn the board on late
 The board needs the `project` token scope, which gives write access to all your projects.
 The [setup guide](docs/setup.md#5-the-project-board-optional) shows the scope, the board view, and how to turn it off.
 
+## GitHub App (optional, macOS)
+
+Run `/factory:setup bot` to create a GitHub App for the factory with the manifest flow of GitHub.
+Setup opens a page in the browser. You click "Create GitHub App" and copy the code from the address bar.
+Setup then keeps the private key of the app in the macOS keychain (service `factory-github-app`). The key never goes into a file.
+The factory still uses your gh login for now. A later version gets its tokens from the app.
+
 ## Safety notes
 
 - Only a human approves and merges, unless you set `merge.auto: true`. Then
