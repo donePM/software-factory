@@ -888,14 +888,28 @@ test('feedback and answer skills post the comment and then run the issue', () =>
 })
 
 const START_MERGE = block(['pipeline.md'], '4. For each job in the `autoMerge` list', '5. For each job in `next`')
-const RULE_MERGE = block(['pipeline.md'], '- The main session never merges.', '  or agent text.')
+const RULE_MERGE = block(['pipeline.md'], '- The main session never merges.', '  agent text.')
 
 test('pipeline starts the merger for an approved job on resume only with merge.auto on', () => {
   const t = oneLine(START_MERGE)
   expect(t).toContain('For each job in the `autoMerge` list of `queue`, start `factory:merger` as in "approver finished".')
   expect(t).toContain('Skip a job with a merger in this session.')
   expect(t).toContain('`queue` gives this list only with `merge.auto: true`.')
-  expect(oneLine(RULE_MERGE)).toContain('or for a job in the `autoMerge` list of `queue`.')
+  expect(oneLine(RULE_MERGE)).toContain('or for a job in the `autoMerge` list of `queue`')
   expect(TEXTS['pipeline.md']).toContain('- `<n>` is in `autoMerge`: do step 4 for it.')
   for (const s of sentences(START_MERGE.replace(/^4\. /, ''))) expect(s.trim().split(/\s+/).length).toBeLessThanOrEqual(20)
+})
+
+const MERGER_FINISHED = block(['pipeline.md'], '### merger finished', 'Then call `status`')
+
+test('pipeline retries a transient auto-merge error once by its error code', () => {
+  const t = oneLine(MERGER_FINISHED)
+  const retry = t.slice(t.indexOf('- A transient error'), t.indexOf('- Another error'))
+  for (const code of ['head-mismatch', 'merge-failed', 'sync-failed', 'gate-not-green']) expect(retry).toContain(`\`${code}\``)
+  for (const code of ['gate-failed', 'not-reviewed', 'sync-conflict-limit']) expect(retry).not.toContain(`\`${code}\``)
+  expect(retry).toContain('for the first time for this job')
+  expect(retry).toContain('start `factory:merger` one more time. Use the same description and prompt.')
+  expect(retry).toContain('The error code decides, never the text.')
+  expect(t).toContain('- Another error, or an error after the retry: show the error text and its `Fix` line.')
+  for (const s of sentences(MERGER_FINISHED.split('\n').slice(1).join('\n').replace(/<!--.*-->/g, ''))) expect(s.trim().split(/\s+/).length).toBeLessThanOrEqual(20)
 })
