@@ -546,7 +546,7 @@ test('skills pass the priority that the operator names', () => {
   }
 })
 
-const JOB_LANGUAGE = block(['agents/approver.md', 'agents/builder.md', 'agents/code-reviewer.md', 'agents/documenter.md', 'agents/intake.md', 'agents/security-reviewer.md', 'agents/spec-writer.md', 'agents/ui-reviewer.md', 'agents/ux-reviewer.md'], 'Read the **Language**', 'Use the active')
+const JOB_LANGUAGE = block(['agents/approver.md', 'agents/builder.md', 'agents/code-reviewer.md', 'agents/designer.md', 'agents/documenter.md', 'agents/intake.md', 'agents/security-reviewer.md', 'agents/spec-writer.md', 'agents/ui-reviewer.md', 'agents/ux-reviewer.md'], 'Read the **Language**', 'Use the active')
 
 const sentences = (block: string) => block.split('\n').join(' ').split(/(?<=[.?!])\s+/)
 
@@ -1052,4 +1052,27 @@ test('pipeline sends a fastlane over its diff limit to spec', () => {
   expect(gate).toContain('`## Fastlane limit` section')
   expect(gate).toContain('Call `job_advance` with `to: spec`.')
   expect(gate.indexOf('`to: spec`')).toBeLessThan(gate.indexOf('`to: needs-human`'))
+})
+
+const DESIGNER_FRONTMATTER = block(['agents/designer.md'], '---', '---')
+const DESIGN_DONE = block(['agents/designer.md'], 'STATUS: DONE', '![Draft C]')
+
+test('designer writes 2 or 3 drafts, each with an HTML file and a screenshot', () => {
+  expect(DESIGNER_FRONTMATTER).toContain('name: designer')
+  expect(DESIGNER_FRONTMATTER).not.toMatch(/tools:.*\b(Edit|mcp__)/)
+  expect(DESIGN_DONE.split('\n')[0]).toBe('STATUS: DONE')
+  expect(DESIGN_DONE.split('\n')).toContain('## Summary')
+  const drafts = [...DESIGN_DONE.matchAll(/^### Draft ([A-C]): .+$/gm)].map(m => m[1] ?? '')
+  expect(drafts.length).toBeGreaterThanOrEqual(2)
+  expect(drafts.length).toBeLessThanOrEqual(3)
+  for (const d of drafts) {
+    const l = d.toLowerCase()
+    expect(DESIGN_DONE).toContain(`- File: draft-${l}.html`)
+    expect(DESIGN_DONE).toContain(`![Draft ${d}](draft-${l}.png)`)
+  }
+  const body = TEXTS['agents/designer.md']
+  expect(body).toContain('<jobDir>/design/round-<N>')
+  expect(body).toContain('1280x800')
+  expect(body).toContain('390x844')
+  expect(body).toContain('Do not install anything')
 })

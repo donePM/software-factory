@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 import { defaultConfig } from '../lib/config.ts'
 import { type Intake, parseIntake } from '../lib/intake.ts'
-import { route } from '../lib/route.ts'
+import { needsDesign, route } from '../lib/route.ts'
 
 const head = (decision = 'ACCEPT', risk = 'low', surfaces = 'none', lane = 'regular'): string =>
   `DECISION: ${decision}\nRISK: ${risk}\nSURFACES: ${surfaces}\nLANE: ${lane}\n\n## Summary\nx\n`
@@ -114,4 +114,11 @@ test('route always includes code, default sonnet', () => {
 
 test('route ignores a surface that the config does not know', () => {
   expect(route(intake('low', ['api']), { ...cfg, surfaces: {} })).toEqual({ code: 'haiku' })
+})
+
+test('needsDesign is true only for a ui-new surface', () => {
+  expect(needsDesign(intake('low', ['ui-new']))).toBe(true)
+  expect(needsDesign(intake('high', ['ui', 'ui-new', 'api']))).toBe(true)
+  expect(needsDesign(intake('low', ['ui']))).toBe(false)
+  expect(needsDesign(intake('low', []))).toBe(false)
 })

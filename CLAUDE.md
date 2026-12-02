@@ -84,7 +84,7 @@ This loads the branch code in that process only.
   (`CronDelete`) or the session ends.
 - `plugins/factory/agents/*.md`: `intake`, `fastlane`, `spec-writer`, `builder`, the
   `code|security|ux|ui` reviewers, `approver`, `gate-runner`, `merger`,
-  `documenter`, `planner`, and `auditor`. The planner reads `<planDir>/idea.md` and writes
+  `documenter`, `planner`, `designer`, and `auditor`. The designer writes 2-3 HTML drafts with screenshots for a `ui-new` job in `<jobDir>/design/round-<N>` (the needs-design step that starts it is not wired yet). The planner reads `<planDir>/idea.md` and writes
   `<planDir>/product.md` with ordered slices. `/factory:plan <idea>` starts it.
   The `plan_create` tool writes `idea.md`, and `plan_feedback` adds a `## Feedback K`
   section. Only "start" creates the slice issues through `issue_create`.

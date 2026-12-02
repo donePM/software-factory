@@ -16,8 +16,12 @@ function merge(into: Route, from: Route | undefined): void {
 export function route(i: Intake, cfg: Config): Route {
   const out: Route = {}
   merge(out, cfg.routing[i.risk])
-  // shortcut: ui-new counts as ui in the bootstrap; the config already gives it its own models.
   for (const s of i.surfaces) merge(out, cfg.surfaces[s])
   out.code ??= 'sonnet'
   return out
+}
+
+// A ui-new surface (a new page, dialog, or flow) gets HTML drafts from the designer before the spec.
+export function needsDesign(i: Intake): boolean {
+  return i.surfaces.includes('ui-new')
 }
