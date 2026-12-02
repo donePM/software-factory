@@ -10,6 +10,7 @@ import { gateJob, passedAt } from './gatejob.ts'
 import { parseIntake } from './intake.ts'
 import { parseDecision, parseReview } from './review.ts'
 import { needsDesign, route } from './route.ts'
+import type { AssetsResult } from './assets.ts'
 import { uploadAssets } from './assets.ts'
 import { choiceFile, DEFAULT_DESIGN_ROUNDS, designComment, designDirOf, designOf, replyOf, withChoice } from './design.ts'
 import { renderIssue } from './issue-file.ts'
@@ -321,7 +322,7 @@ async function readReviews(ctx: Ctx, job: Job, roundDir: string): Promise<Review
 }
 
 // Gate verdict, each routed reviewer's verdict and every blocker line. Display only: it decides nothing.
-export async function roundSummary(ctx: Ctx, job: Job, roundDir: string): Promise<string> {
+export async function roundSummary(ctx: Ctx, job: Job, roundDir: string, upload: AssetsResult | null = null): Promise<string> {
   const checks = await readIfExists(ctx, `${roundDir}/checks.md`)
   const gate = /^VERDICT: (PASS|FAIL)$/m.exec(checks?.split(/\r\n|\r|\n/, 1)[0] ?? '')?.[1] ?? 'missing'
   const lines = [`Round ${job.round}`, '', `Gate: ${gate}`]
@@ -335,7 +336,18 @@ export async function roundSummary(ctx: Ctx, job: Job, roundDir: string): Promis
     lines.push(`- ${r}: ${p.verdict}`)
     for (const f of p.findings) if (f.severity === 'blocker') lines.push(`  - [blocker] ${f.text}`)
   }
+  if (upload !== null) lines.push('', 'Screenshots:', '', ...upload.images.map(img => `![${img.name}](${img.url})`), '', `Images: ${upload.folder}`)
   return `${lines.join('\n')}\n`
+}
+
+// The ui-reviewer saves its screenshots in <roundDir>/screenshots. They go up to the factory-assets branch for the round comment.
+// shortcut: a retried job_advance uploads the same images again in a new commit, upgrade when retries often repeat uploads.
+async function roundComment(ctx: Ctx, t: Tracker, job: Job): Promise<string> {
+  const roundDir = roundOf(job)
+  const dir = `${roundDir}/screenshots`
+  const images = (await ctx.fs.list(dir).catch(() => [])).filter(f => /\.png$/i.test(f)).sort()
+  const upload = images.length === 0 ? null : await uploadAssets(ctx, t.repo, { issue: job.issue, round: `round-${job.round}`, files: images.map(f => `${dir}/${f}`) })
+  return roundSummary(ctx, job, roundDir, upload)
 }
 
 function checkSpec(spec: string): string {
@@ -540,7 +552,7 @@ async function advanceBuild(ctx: Ctx, t: Tracker, old: Job, from: State | null, 
     if (!specChanged && !Object.values(parsed).some(p => p.verdict === 'CHANGES')) {
       throw new FactoryError('no-changes', 'no review asks for changes', 'Use approved or needs-human when every review passes.')
     }
-    await t.upsertComment(n, `round-${old.round}`, await roundSummary(ctx, old, roundOf(old)))
+    await t.upsertComment(n, `round-${old.round}`, await roundComment(ctx, t, old))
     // Only a spec change can fix these findings: another build round cannot make progress.
     const asks = specChanged ? [] : Object.entries(parsed).flatMap(([r, p]) => p.findings.filter(f => f.spec).map(f => `- ${r}: ${inert(f.text)}`))
     if (asks.length > 0) {
@@ -660,7 +672,7 @@ async function advanceDecision(ctx: Ctx, t: Tracker, job: Job, to: State): Promi
       throw new FactoryError('head-moved', `HEAD ${head} is not the reviewed commit ${job.reviewed ?? 'none'}`, `Commits came after the reviews. Call job_advance with to: needs-human and this error as reason. Then a human comments in the issue and runs /factory:run ${n}.`)
     }
   }
-  await t.upsertComment(n, `round-${job.round}`, await roundSummary(ctx, job, roundDir))
+  await t.upsertComment(n, `round-${job.round}`, await roundComment(ctx, t, job))
   await t.upsertComment(n, 'decision', `Round: ${job.round}\n\n${await ctx.fs.read(`${job.jobDir}/decision.md`)}`)
   const pr = await t.prState(job.pr)
   if (pr.headRefName !== job.branch) throw new FactoryError('bad-pr', `PR #${job.pr} is not on ${job.branch}`, 'Run job_sync.')

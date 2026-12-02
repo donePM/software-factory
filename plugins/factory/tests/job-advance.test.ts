@@ -1321,3 +1321,18 @@ test('spec from needs-human resumes an open design with the next design round', 
   ;(await t.get(7)).comments.push(designPosted(2))
   expect((await jobAdvance(ctx, t, { issue: 7, to: 'spec' })).designDir).toBe(`${DIR}/design/round-3`)
 })
+
+test('the round comment shows the ui-reviewer screenshots from factory-assets', async () => {
+  const files = {
+    [`${DIR}/round-1/review-code.md`]: rv('PASS'), [`${DIR}/round-1/review-security.md`]: rv('PASS'), [`${DIR}/decision.md`]: APPROVE,
+    [`${DIR}/round-1/screenshots/home-desktop.png`]: 'png', [`${DIR}/round-1/screenshots/notes.txt`]: 'x',
+  }
+  const { ctx, t } = inReview(files, { replies: UPLOAD })
+  await jobAdvance(ctx, t, { issue: 7, to: 'approved' })
+  const body = t.comments.find(c => c.name === 'round-1')!.body
+  expect(body).toContain('![home-desktop.png](https://github.com/a/b/blob/c1/7/round-1/home-desktop.png?raw=true)')
+  expect(body).not.toContain('notes.txt')
+  const plain = inReview({ [`${DIR}/round-1/review-code.md`]: rv('PASS'), [`${DIR}/round-1/review-security.md`]: rv('PASS'), [`${DIR}/decision.md`]: APPROVE })
+  await jobAdvance(plain.ctx, plain.t, { issue: 7, to: 'approved' })
+  expect(plain.t.comments.find(c => c.name === 'round-1')!.body).not.toContain('Screenshots')
+})

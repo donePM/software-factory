@@ -91,7 +91,8 @@ first tool that is already installed. Do not install anything:
 
 Save them as PNG in `<roundDir>/screenshots/` with short kebab-case names. Look
 at each one with Read. It is evidence for your findings. Stop the app when you
-are done. The screenshots stay local. Do not upload them.
+are done. Do not upload them. The factory uploads the PNG files to the
+`factory-assets` branch and shows them in the round comment.
 
 ## Operator acceptance
 The operator can accept one finding in an issue comment.

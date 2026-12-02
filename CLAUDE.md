@@ -119,6 +119,8 @@ This loads the branch code in that process only.
 - Images: the `assets_upload` tool commits images below `.factory/jobs/` to
   `<issue>/<round>/<name>` on the orphan branch `factory-assets` (Git Data API,
   no force) and returns raw URLs pinned to the commit SHA.
+  `job_advance` uploads the PNG files of `round-N/screenshots/` (ui-reviewer) the same way
+  and shows them in the `<!-- factory:round-N -->` comment.
 
 ## Invariants (keep them when editing)
 
