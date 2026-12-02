@@ -347,6 +347,23 @@ test('a sync conflict from needs-human starts a new build round', async () => {
   expect(t.merges).toEqual([])
 })
 
+// The operator started the merge: the sync round must not ask an answered escalation again (#279).
+test('a sync conflict keeps the merge as the operator approval of the reviewed commit', async () => {
+  const { ctx, t } = setup({ labels: ['factory:needs-human'] }, [CONFLICT])
+  await rejects(merge(ctx, t, 7), 'sync-conflict')
+  const body = `Approved by @op for merge. Reviewed commit: ${HEAD}.`
+  expect(t.upserts.filter(u => u.name === 'approval')).toEqual([{ name: 'approval', body }])
+  expect(t.reviews).toEqual([body])
+  expect(t.merges).toEqual([])
+})
+
+test('a sync conflict in another job records no approval for it', async () => {
+  const conflict: Reply = { argv: ['git', '-C', WT8, 'merge', '--no-edit'], result: { exitCode: 1, stderr: 'CONFLICT' } }
+  const { ctx, t } = setup({ others: [{ n: 8, labels: ['factory:approved'] }] }, [conflict])
+  await merge(ctx, t, 7)
+  expect(t.events).not.toContain('upsert 8 approval')
+})
+
 test('a sync conflict at the round limit sets needs-human', async () => {
   const { ctx, t } = setup({ job: { round: 3 } }, [CONFLICT])
   await rejects(merge(ctx, t, 7), 'sync-conflict-limit')

@@ -185,6 +185,9 @@ export async function merge(ctx: Ctx, t: Tracker, n: number): Promise<MergeResul
   await must(ctx, ['git', '-C', wt, 'fetch', 'origin', base])
   const reviewed = await checkReviewed(ctx, wt, job.reviewed, origin, await reviewFix(t, ticket))
   if (!(await syncBase(ctx, wt, issue, base))) {
+    // A merge start approves the reviewed commit. The approval comment carries it over the sync round,
+    // so the approver of that round does not ask an answered escalation again.
+    await record(t, issue, found, reviewed)
     const reason = conflictReason(origin, job.branch)
     const next = await toBuild(ctx, t, issue, state, origin, job.branch)
     if (next.state !== 'build') {
