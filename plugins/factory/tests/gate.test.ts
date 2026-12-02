@@ -319,7 +319,7 @@ test('a rename of a protected path lists the old path', async () => {
   expect(r.protected).toEqual(['.factory/config.json'])
 })
 
-for (const f of ['GNUmakefile', 'sub/makefile', 'rules.mk', 'sub/.npmrc', 'justfile', 'sub/Taskfile.yml', 'mise.toml']) {
+for (const f of ['GNUmakefile', 'sub/makefile', 'rules.mk', 'sub/.npmrc', 'justfile', 'sub/Taskfile.yml', 'mise.toml', 'mise.local.toml', 'sub/.mise.toml', '.mise.local.toml']) {
   test(`gate fails when the branch changes ${f}`, async () => {
     const ctx = make({ replies: diffReply(`${f}\0`) })
     const r = await runGate(ctx, { worktree: WT, round: 'setup', base: BASE })
@@ -381,7 +381,7 @@ test('gate fails on an untracked file in the worktree', async () => {
   expect((await runGate(ctx, { worktree: WT, round: 'setup', base: BASE })).verdict).toBe('FAIL')
 })
 
-for (const f of ['.npmrc', 'Makefile', 'GNUmakefile', 'makefile', 'rules.mk', 'justfile', 'Taskfile.yml', 'mise.toml', '.factory/config.json']) {
+for (const f of ['.npmrc', 'Makefile', 'GNUmakefile', 'makefile', 'rules.mk', 'justfile', 'Taskfile.yml', 'mise.toml', 'mise.local.toml', '.mise.toml', '.mise.local.toml', '.factory/config.json']) {
   test(`gate fails on an ignored ${f}`, async () => {
     const ctx = make({ replies: [{ argv: STATUS_IGNORED, result: { stdout: `!! ${f}\0` } }, ...baseReplies()] })
     const r = await runGate(ctx, { worktree: WT, round: 'setup', base: BASE })

@@ -28,7 +28,7 @@ export type GateResult = {
 const ORDER: StepName[] = ['install', 'format', 'lint', 'typecheck', 'build', 'test', 'audit']
 const STEP_TIMEOUT_MS = 600000
 const ROUND = /^(round-[1-9][0-9]*|merge|setup)$/
-const RUNNER_FILE = /(^|\/)(Makefile|GNUmakefile|makefile|\.npmrc|justfile|Taskfile\.yml|mise\.toml)$|\.mk$/
+const RUNNER_FILE = /(^|\/)(Makefile|GNUmakefile|makefile|\.npmrc|justfile|Taskfile\.yml|\.?mise(\.local)?\.toml)$|\.mk$/
 
 // Ignored files that can change what the steps run, and ignored protected paths.
 // A runner file counts only where the steps read it: the repo root and each stack path.
