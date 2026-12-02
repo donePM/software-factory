@@ -17,6 +17,7 @@ import { planCreate, planFeedback } from '../lib/plan.ts'
 import { addToBacklog, switchProject, withBoard } from '../lib/project.ts'
 import { guardBash, guardMain } from '../lib/guard.ts'
 import { queue } from '../lib/queue.ts'
+import { release } from '../lib/release.ts'
 import { setup } from '../lib/setup.ts'
 import { renderStatus, statusData } from '../lib/status.ts'
 import { PANE, paneRows, paneTitle, parseSnapshot, widgetRows } from '../lib/pane.ts'
@@ -166,6 +167,15 @@ export const TOOLS: ToolDef[] = [
       // A failed snapshot never fails the tool.
       await writeSnapshot(ctx, tr.repo, cfg, d).catch(() => undefined)
       return renderStatus(tr.repo, cfg, d)
+    },
+  },
+  {
+    name: 'release',
+    description: 'Read the PRs merged into the base branch since the last vX.Y.Z tag and their type labels, and propose the next version: feat gives minor, fix gives patch, breaking gives major (minor before 1.0.0). With apply false it only returns the proposal. With apply true it creates a draft release with generated notes and returns its url. It never publishes: a person publishes the draft on GitHub.',
+    inputSchema: { type: 'object', properties: { apply: { type: 'boolean' } }, required: ['apply'], additionalProperties: false },
+    handler: async (ctx, input) => {
+      const cfg = await loadConfig(ctx)
+      return release(ctx, repoFromUrl(cfg.tracker.url), cfg.baseBranch, input.apply === true)
     },
   },
   {
