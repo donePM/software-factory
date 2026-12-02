@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 import { defaultConfig } from '../lib/config.ts'
 import { FactoryError } from '../lib/exec.ts'
-import { invoke, makeCtx, serve, TOOLS, type ToolDef } from '../hooks/tools.ts'
+import { invoke, lateAnswer, makeCtx, register, serve, TOOLS, type ToolDef } from '../hooks/tools.ts'
 import { renderJob } from '../lib/jobfile.ts'
 import { fakeCtx, fakeHost, type Reply } from './support/host.ts'
 
@@ -247,4 +247,24 @@ test('makeCtx notify calls toast and notify once', async () => {
   const ctx = await makeCtx($)
   await ctx.notify?.('#7 approved: /factory:merge 7')
   expect(seen).toEqual(['toast #7 approved: /factory:merge 7', 'notify #7 approved: /factory:merge 7'])
+})
+
+test('each tool gets its own tool.run hook with a catch, so the hook is the tool body', () => {
+  const runs: { matcher: unknown; caught: boolean }[] = []
+  const fakeOn = (event: string, a: unknown, b?: unknown) => {
+    const entry = { matcher: b === undefined ? undefined : a, caught: false }
+    if (event === 'tool.run') runs.push(entry)
+    return { catch: () => { entry.caught = true } }
+  }
+  register(fakeOn as never, {} as never)
+  expect(runs.map(r => r.matcher)).toEqual(TOOLS.map(t => ({ tool: `mcp__factory__${t.name}` })))
+  for (const r of runs) expect(r.caught).toBe(true)
+})
+
+test('a tool hook that fails answers that the tool may still have run', () => {
+  expect(lateAnswer('merge', { kind: 'timeout', budget: 1000 })).toEqual({
+    isError: true,
+    result: 'tool-timeout: merge did not answer in time. It may still have run.\nFix: Call job_sync for the issue and read its state before you call merge again.',
+  })
+  expect(lateAnswer('merge', { kind: 'throw', message: 'worker ended', budget: 1000 }).result).toContain('merge failed (worker ended). It may still have run.')
 })

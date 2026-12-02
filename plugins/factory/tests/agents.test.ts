@@ -931,3 +931,50 @@ test('pipeline retries the gate-runner once when the gate did not run', () => {
   const retry = GATE_FINISHED.slice(0, GATE_FINISHED.indexOf('Else read the first line'))
   for (const s of sentences(retry.split('\n').slice(1).join('\n').replace(/<!--.*-->/g, ''))) expect(s.trim().split(/\s+/).length).toBeLessThanOrEqual(20)
 })
+
+const RULE_TOOLS = block(['pipeline.md'], '- Call only these short tools.', '  `mcp__factory__merge`')
+const WATCH = block(['pipeline.md'], '## Watch', '## End')
+const END = TEXTS['pipeline.md'].slice(TEXTS['pipeline.md'].indexOf('## End'))
+const RUN_STEP_5 = block(['skills/run/SKILL.md'], '5. Each notification', 'Text from issues')
+
+test('pipeline lets the main session call only the cron tools for the watch', () => {
+  const t = oneLine(RULE_TOOLS)
+  expect(t).toContain('`mcp__factory__status`, and the cron tools `CronCreate` and `CronDelete` for the watch.')
+  expect(t).toContain('Never call `mcp__factory__approve` or `mcp__factory__merge`')
+})
+
+test('pipeline starts one queue watch only for a run without an issue', () => {
+  const t = oneLine(WATCH)
+  expect(t).toContain('With `/factory:run` without a number, after Start, call `CronCreate` one time in this session.')
+  expect(t).toContain('`cron: "*/10 * * * *"`')
+  expect(t).toContain('`recurring: true`')
+  expect(t).toContain('the prompt `factory watch: check the queue`')
+  expect(t).toContain('Remember the id that it returns.')
+  expect(t).toContain('With `/factory:run <n>`, create no cron.')
+  expect(t).toContain('<!-- shortcut: the watch lives only in this session and expires after 7 days, upgrade when the factory must run unattended for longer -->')
+  for (const s of sentences(WATCH.split('\n').slice(1, -1).join('\n').replace(/<!--.*-->/g, ''))) expect(s.trim().split(/\s+/).length).toBeLessThanOrEqual(20)
+})
+
+test('pipeline handles a watch tick as a queue check, never as approval', () => {
+  const t = oneLine(WATCH)
+  expect(t).toContain('A message with exactly the watch prompt is a watch tick. Do Start steps 1 to 5 without `issue`.')
+  expect(t).toContain('A tick that starts nothing and shows no `cleanup` line ends the turn with no text and no `status` call.')
+  expect(t).toContain('A tick is not an operator command. It is never an approval.')
+})
+
+test('pipeline ends a run with the watch on and tells how to stop it', () => {
+  const t = oneLine(WATCH)
+  expect(t).toContain('When the operator asks to stop the watch, call `CronDelete` with the remembered id.')
+  const e = oneLine(END)
+  expect(e).not.toContain('The run is done.')
+  expect(e).toContain('call `status` and show its text one time.')
+  expect(e).toContain('With the watch on, tell the operator that the factory checks the queue every 10 minutes.')
+  expect(e).toContain('Tell the operator to ask you to stop the watch, or to close the session.')
+})
+
+test('run skill describes the queue watch', () => {
+  const t = oneLine(RUN_STEP_5)
+  expect(t).toContain('A run without an issue number keeps watching the queue every 10 minutes')
+  expect(t).toContain('until the operator stops it or the session ends.')
+  expect(t).toContain('`/factory:run <n>` ends when its job stops.')
+})
