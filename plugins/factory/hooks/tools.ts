@@ -3,7 +3,7 @@ import { FactoryError } from '../lib/exec.ts'
 import { issueCreate, issueSearch } from '../lib/add.ts'
 import { cleanupJob, sweep } from '../lib/cleanup.ts'
 import { issueComment } from '../lib/comment.ts'
-import { configPath, loadConfig, migrate } from '../lib/config.ts'
+import { configDescribe, configPath, configSet, loadConfig, migrate } from '../lib/config.ts'
 import { doctor } from '../lib/doctor.ts'
 import { replayPending } from '../lib/ghreplay.ts'
 import { runGate } from '../lib/gate.ts'
@@ -85,6 +85,18 @@ export const TOOLS: ToolDef[] = [
     description: 'Upgrade .factory/config.json to the current version. Backs up the old file first.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     handler: ctx => migrate(ctx),
+  },
+  {
+    name: 'config_describe',
+    description: 'List the keys of .factory/config.json from the config schema: type, description, default, options, transform, optional, and the current value.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    handler: ctx => configDescribe(ctx),
+  },
+  {
+    name: 'config_set',
+    description: 'Set one key of .factory/config.json. key is a dotted path from config_describe, value is its JSON value. Checks the whole config against the schema, writes it, and returns the diff. transform true: the change can need a data move. Refuses an unknown key, the version, and an invalid value.',
+    inputSchema: { type: 'object', properties: { key: { type: 'string', minLength: 1 }, value: {} }, required: ['key', 'value'], additionalProperties: false },
+    handler: (ctx, input) => configSet(ctx, { key: input.key, value: input.value }),
   },
   {
     name: 'doctor',

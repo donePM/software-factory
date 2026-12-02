@@ -175,6 +175,7 @@ comments from the issue author and from you reach them.
 
 `language` in `.factory/config.json` sets the language of the issues that `/factory:add` writes. The default is English.
 `docs.target` sets where the factory writes the docs: `docs` (the `docs/` folder) or `wiki` (the GitHub wiki). `/factory:setup` asks for it until you choose one. Only the `wiki` target writes docs now.
+The tool `config_describe` lists each key of the config with its description, default, and current value. The tool `config_set` checks one new value against the schema, writes it, and returns the diff.
 
 ## Kanban board (optional)
 

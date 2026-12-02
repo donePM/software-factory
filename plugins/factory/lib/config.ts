@@ -1,6 +1,6 @@
 import { FactoryError, must } from './exec.ts'
 import { type Migration, migrations } from './migrations/index.ts'
-import { CONFIG_SCHEMA, CONFIG_VERSION, isObj } from './config-schema.ts'
+import { CONFIG_SCHEMA, CONFIG_VERSION, type ConfigEntry, isObj } from './config-schema.ts'
 import type { Ctx, Model, Reviewer, StepName } from './types.ts'
 
 export { CONFIG_VERSION, LANGUAGE_ERROR, validLanguage } from './config-schema.ts'
@@ -196,4 +196,36 @@ export async function migrate(ctx: Ctx, list: Migration[] = migrations): Promise
   await pruneBackups(ctx, dir)
   await writeConfig(ctx, config)
   return { from, to, applied, backup }
+}
+
+export type ConfigKey = Omit<ConfigEntry, 'check'> & { value: unknown }
+
+// The schema with the current value of each key. An absent key has the value undefined.
+export async function configDescribe(ctx: Ctx): Promise<{ keys: ConfigKey[] }> {
+  const cfg = (await loadConfig(ctx)) as unknown as Record<string, unknown>
+  return { keys: CONFIG_SCHEMA.map(({ check: _check, ...e }) => ({ ...e, value: get(cfg, e.key) })) }
+}
+
+export type ConfigSetResult = { key: string; before: unknown; after: unknown; transform: boolean; diff: string }
+
+// Validates the new value against the whole config, writes it, and returns the diff of the key.
+// The version is not set here: the migrate tool raises it.
+export async function configSet(ctx: Ctx, input: { key: string; value: unknown }): Promise<ConfigSetResult> {
+  const entry = CONFIG_SCHEMA.find(e => e.key === input.key)
+  if (entry === undefined || entry.key === 'version') {
+    const keys = CONFIG_SCHEMA.map(e => e.key).filter(k => k !== 'version')
+    throw new FactoryError('unknown-key', `${input.key} is not a config key you can set`, `Use one of ${keys.join(', ')}.`)
+  }
+  const cfg = (await loadConfig(ctx)) as unknown as Record<string, unknown>
+  const before = get(cfg, entry.key)
+  const next = JSON.parse(JSON.stringify(cfg)) as Record<string, unknown>
+  put(next, entry.key, input.value)
+  const errs = validateConfig(next)
+  if (errs.length > 0) throw new FactoryError('config-invalid', errs.join('\n'), 'Give a value that the schema allows. config_describe shows it.')
+  await writeConfig(ctx, next as Config)
+  const diff = [
+    ...(before === undefined ? [] : [`- ${entry.key}: ${JSON.stringify(before)}`]),
+    `+ ${entry.key}: ${JSON.stringify(input.value)}`,
+  ].join('\n')
+  return { key: entry.key, before, after: input.value, transform: entry.transform, diff }
 }
