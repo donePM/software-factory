@@ -2,11 +2,12 @@ import type { StackRef } from '../config.ts'
 import { FactoryError } from '../exec.ts'
 import type { Ctx } from '../types.ts'
 import { claudePlugin } from './claude-plugin.ts'
+import { go } from './go.ts'
 import { node } from './node.ts'
 import { php } from './php.ts'
 import type { Detection, ReadFile, Stack, Step, StepName } from './types.ts'
 
-export const STACKS: Stack[] = [claudePlugin, node, php]
+export const STACKS: Stack[] = [claudePlugin, node, php, go]
 
 const STEP_ORDER: StepName[] = ['install', 'format', 'lint', 'typecheck', 'build', 'test', 'audit', 'start']
 

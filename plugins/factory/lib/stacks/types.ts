@@ -9,6 +9,8 @@ export type Detection = {
   versions: Record<string, string>
   tools: string[]
   after?: string[]
+  // The package a server starts with (go: './cmd/api'). Absent when a stack has none.
+  entry?: string
 }
 
 export type Step = {
