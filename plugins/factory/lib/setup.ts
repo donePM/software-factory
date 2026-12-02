@@ -71,6 +71,12 @@ async function ciSteps(ctx: Ctx, refs: Config['stacks'], found: Detection[]): Pr
   return planGate(await resolveSteps(ctx, '.', read, refs, ds).catch(() => []), ds)
 }
 
+// The detected tool versions of the configured stacks for the setup actions of tests.yml. The first stack with a version wins.
+function ciVersions(refs: Config['stacks'], found: Detection[]): Record<string, string> {
+  const ds = found.filter(d => refs.some(r => r.id === d.stack && r.path === d.path))
+  return Object.assign({}, ...ds.map(d => d.versions).reverse())
+}
+
 export async function setup(ctx: Ctx, input: SetupInput): Promise<SetupReport> {
   if (input.language !== undefined && !validLanguage(input.language)) throw new FactoryError('bad-input', LANGUAGE_ERROR)
   const found = await detectAll(ctx, ctx.root).catch(() => []) // doctor reports a failed detection
@@ -113,11 +119,11 @@ export async function setup(ctx: Ctx, input: SetupInput): Promise<SetupReport> {
   const missing = lacking.map(d => `${d.stack} in ${d.path}`)
   if (!input.apply) {
     const standard = await githubTracker(ctx, repo).applyStandard(false, cfg.baseBranch)
-    const plan = await planRepoFiles(ctx, repo, cfg.stacks, input.license, cfg.baseBranch, await ciSteps(ctx, cfg.stacks, found))
+    const plan = await planRepoFiles(ctx, repo, cfg.stacks, input.license, cfg.baseBranch, await ciSteps(ctx, cfg.stacks, found), ciVersions(cfg.stacks, found))
     return { checks, config: cfg, applied: false, ...empty, migrated, standard, files: plan.files, skipped: plan.skipped, askLicense: plan.askLicense, labels: labelSet().length, next: ['Run setup again with apply true.'], askProject, askLanguage, askDocs, enableWiki, ...(missing.length > 0 ? { analysis: { missing } } : {}) }
   }
 
-  const plan = await planRepoFiles(ctx, repo, cfg.stacks, input.license, cfg.baseBranch, await ciSteps(ctx, cfg.stacks, found))
+  const plan = await planRepoFiles(ctx, repo, cfg.stacks, input.license, cfg.baseBranch, await ciSteps(ctx, cfg.stacks, found), ciVersions(cfg.stacks, found))
   const created = !exists
   if (created || JSON.stringify(cfg) !== stored) await writeConfig(ctx, cfg)
   const ignorePath = `${ctx.root}/.factory/.gitignore`

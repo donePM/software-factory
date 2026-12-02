@@ -210,3 +210,21 @@ test('tests.yml installs a tool that a shell step calls, and bun with its setup 
   expect(yml).toContain('npm install -g typescript')
   expect(yml).toContain(`uses: oven-sh/setup-bun@${SHA('e')} # v3.0.0`)
 })
+
+test('tests.yml sets up php with the detected version when the steps use php or composer', async () => {
+  const steps: Step[] = [
+    { name: 'install', argv: ['composer', 'install', '--no-interaction'], cwd: '.', source: 'default', stack: 'php' },
+    { name: 'test', argv: ['php', 'artisan', 'test'], cwd: '.', source: 'default', stack: 'php' },
+  ]
+  const php: Reply[] = [
+    { argv: ['gh', 'api', 'repos/shivammathur/setup-php/releases/latest'], result: { stdout: '{"tag_name":"2.35.0"}' } },
+    { argv: ['gh', 'api', 'repos/shivammathur/setup-php/commits/2.35.0'], result: { stdout: `{"sha":"${SHA('f')}"}` } },
+  ]
+  const ctx = () => fakeCtx({ replies: [...replies, ...pins, ...php] })
+  const yml = async (versions?: Record<string, string>) =>
+    (await planRepoFiles(ctx(), 'a/b', [{ id: 'php', path: '.' }], 'none', 'main', steps, versions)).files.find(f => f.path === '.github/workflows/tests.yml')!.content
+  const pinned = await yml({ php: '^8.2 || ^9.0' })
+  expect(pinned).toContain(`uses: shivammathur/setup-php@${SHA('f')} # 2.35.0\n        with:\n          php-version: '8.2'\n`)
+  expect(pinned).not.toContain('setup-node')
+  expect(await yml()).toContain("php-version: 'latest'")
+})

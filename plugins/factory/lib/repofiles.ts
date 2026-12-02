@@ -271,8 +271,9 @@ const NODE_TOOLS = ['node', 'npm', 'npx', 'pnpm', 'yarn', 'vp', 'claude', 'tsc']
 const GLOBAL_TOOLS: Record<string, string> = { vp: 'vite-plus', claude: '@anthropic-ai/claude-code', tsc: 'typescript' }
 
 // Runs the gate steps of the stacks on push to the base branch and on PRs. The tools come from the command words of the steps.
-// shortcut: Node-based tools only, the latest versions. Add a setup action for each new stack and pin versions when a stack needs it.
-async function tests(ctx: Ctx, base: string, steps: Step[]): Promise<string> {
+// versions: the detected tool versions, such as php from .php-version or composer.json.
+// shortcut: Node and PHP tools only. Add a setup action for each new stack.
+async function tests(ctx: Ctx, base: string, steps: Step[], versions: Record<string, string>): Promise<string> {
   const ci = steps.filter(s => s.name !== 'start')
   const uses = (t: string) => ci.some(s => new RegExp(`(^|[\\s;&|(])${t}(\\s|$)`).test(shell(s.argv)))
   const tools = new Set([...NODE_TOOLS, 'bun'].filter(uses))
@@ -290,6 +291,11 @@ async function tests(ctx: Ctx, base: string, steps: Step[]): Promise<string> {
   }
   if (tools.has('pnpm') || tools.has('yarn')) setup.push('      - run: corepack enable\n')
   if (tools.has('bun')) setup.push(`      - uses: ${await pin(ctx, 'oven-sh/setup-bun')}\n`)
+  if (uses('php') || uses('composer')) {
+    // setup-php takes major.minor; a composer constraint such as ^8.2 gives its lowest version.
+    const php = /\d+\.\d+/.exec(versions.php ?? '')?.[0] ?? 'latest'
+    setup.push(`      - uses: ${await pin(ctx, 'shivammathur/setup-php')}\n        with:\n          php-version: '${php}'\n`)
+  }
   const globals = Object.keys(GLOBAL_TOOLS).filter(t => tools.has(t)).map(t => GLOBAL_TOOLS[t]!)
   if (globals.length > 0) setup.push(`      - run: npm install -g ${globals.join(' ')}\n`)
   const run = ci.map(s => {
@@ -397,7 +403,8 @@ async function licenseText(ctx: Ctx, repo: string, key: string): Promise<string>
 
 // The missing common files with their content. Existing files never appear. license: an SPDX key, or none for no LICENSE.
 // base: the branch that the workflows check on push. steps: the gate steps with a cwd relative to the repo; without steps there is no tests.yml.
-export async function planRepoFiles(ctx: Ctx, repo: string, stacks: { id: string; path: string }[], license?: string, base = 'main', steps: Step[] = []): Promise<RepoFilePlan> {
+// versions: the detected tool versions for the setup actions of tests.yml.
+export async function planRepoFiles(ctx: Ctx, repo: string, stacks: { id: string; path: string }[], license?: string, base = 'main', steps: Step[] = [], versions: Record<string, string> = {}): Promise<RepoFilePlan> {
   const ids = stacks.map(s => s.id)
   const missing = async (p: string) => !(await ctx.fs.exists(`${ctx.root}/${p}`))
   const wantLicense = license !== undefined && license !== 'none'
@@ -423,7 +430,7 @@ export async function planRepoFiles(ctx: Ctx, repo: string, stacks: { id: string
   if (steps.length > 0 && (await missing('.github/workflows/tests.yml'))) {
     // A failed pin lookup skips only tests.yml, so the rest of setup still runs.
     try {
-      add('.github/workflows/tests.yml', await tests(ctx, base, steps))
+      add('.github/workflows/tests.yml', await tests(ctx, base, steps, versions))
     } catch (e) {
       if (!(e instanceof FactoryError) || e.code !== 'pin-failed') throw e
       skipped.push({ path: '.github/workflows/tests.yml', detail: e.message, fix: e.fix ?? 'Run setup again.' })
