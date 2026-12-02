@@ -103,7 +103,8 @@ This loads the branch code in that process only.
   deleted when the job ends. `.factory/plans/<n>/` (`idea.md`, `product.md`)
   holds one plan of `/factory:plan`. It stays. `.factory/config.json` is versioned.
   `.factory/github-log.jsonl` (gitignored) is the delivery queue for GitHub writes: one appended line
-  for each write and status change, and the last snapshot refresh. It is append-only, and a write that
+  for each write and status change, and the last snapshot refresh. It is append-only; each append and
+  each compaction holds the lock folder `.factory/github-log.lock` (atomic mkdir). A write that
   a rate limit left pending goes out on the next tool call. The issue stays the truth.
 
 ## Invariants (keep them when editing)

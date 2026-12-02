@@ -45,8 +45,19 @@ export function fakeCtx(opts: Opts = {}): Ctx & { calls: string[][]; files: Reco
       write: async (p, text) => {
         files[p] = text
       },
-      append: async (p, text) => {
+      // The owner file stands for the lock folder.
+      append: async (p, text, lock) => {
+        if (lock !== undefined && `${lock.dir}/owner` in files) return false
         files[p] = (files[p] ?? '') + text
+        return true
+      },
+      lock: async (dir, owner) => {
+        if (`${dir}/owner` in files) return false
+        files[`${dir}/owner`] = `0 ${owner}\n`
+        return true
+      },
+      unlock: async dir => {
+        delete files[`${dir}/owner`]
       },
       rename: async (from, to) => {
         const t = files[from]
@@ -71,13 +82,17 @@ export function fakeHost(on: On, opts: Opts = {}): { calls: string[][]; files: R
   })
   on('session.root', async () => ({ value: ctx.root }))
   on('session.start', async ($, e) => ({ cwd: e.cwd }))
-  // makeCtx appends and renames through sh, as $.fs has neither: the fake runs both on its files.
+  // makeCtx appends, locks and renames through sh, as $.fs cannot: the fake runs these scripts on its files.
   on('process.run', async ($, e) => {
-    const [cmd, , script, , a, b] = e.argv
-    if (cmd === 'sh' && script?.includes('cat >>') && a !== undefined) await ctx.fs.append(a, e.init?.stdin ?? '')
-    else if (cmd === 'sh' && script?.startsWith('mv -f') && a !== undefined && b !== undefined) await ctx.fs.rename(a, b)
+    const [cmd, , script = '', , a = '', b = '', c] = e.argv
+    if (cmd !== 'sh') return { value: await ctx.run(e.argv) } as never
+    let ok = true
+    if (script.includes('cat >>')) ok = await ctx.fs.append(a, e.init?.stdin ?? '', c === undefined ? undefined : { dir: b, owner: c })
+    else if (script.startsWith('mkdir "$1"')) ok = await ctx.fs.lock(a, b)
+    else if (script.startsWith('rm -rf')) await ctx.fs.unlock(a)
+    else if (script.startsWith('mv -f')) await ctx.fs.rename(a, b)
     else return { value: await ctx.run(e.argv) } as never
-    return { value: { exitCode: 0, stdout: '', stderr: '' } } as never
+    return { value: { exitCode: ok ? 0 : 75, stdout: '', stderr: '' } } as never
   })
   on('fs.read', async ($, e) => ctx.fs.read(e.path).then(value => ({ value }), () => ({ deny: `ENOENT ${e.path}` })))
   on('fs.write', async ($, e) => {

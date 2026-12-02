@@ -10,11 +10,16 @@ export type Reviewer = 'code' | 'security' | 'ux' | 'ui'
 export type RunOpts = { cwd?: string; stdin?: string; timeoutMs?: number; env?: Record<string, string> }
 export type RunResult = { exitCode: number; stdout: string; stderr: string }
 export type Run = (argv: readonly string[], opts?: RunOpts) => Promise<RunResult>
+export type Lock = { dir: string; owner: string }
 export type Fs = {
   read(p: string): Promise<string>
   write(p: string, text: string): Promise<void>
   // One write call that adds the text at the end of the file (O_APPEND). It creates the file and its folders.
-  append(p: string, text: string): Promise<void>
+  // With lock: takes the lock folder for the write and frees it after. False when another process has the lock.
+  append(p: string, text: string, lock?: Lock): Promise<boolean>
+  // Creates the lock folder with an owner file "<pid> <owner>". False when the folder exists.
+  lock(dir: string, owner: string): Promise<boolean>
+  unlock(dir: string): Promise<void>
   // Replaces `to` with `from` in one step.
   rename(from: string, to: string): Promise<void>
   exists(p: string): Promise<boolean>

@@ -288,6 +288,7 @@ async function gateTool(ctx: Ctx, input: { issue?: unknown; round?: string }): P
 }
 
 const DEFAULT_TIMEOUT_MS = 120000
+const LOCKED = 75
 const MAX_TIMEOUT_MS = 600000
 
 // any: serve passes its untyped $ on. makeCtx uses only session.root, process.run, clock.sleep, fs and ui.
@@ -298,10 +299,12 @@ export async function makeCtx($: any): Promise<Ctx> {
       ...opts,
       timeoutMs: Math.min(opts?.timeoutMs ?? DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS),
     })
-  // $.fs has no append and no rename: the shell does both.
-  const sh = async (script: string, args: string[], stdin?: string): Promise<void> => {
+  // $.fs has no append, no lock and no rename: the shell does them. Exit code 75 means: another process has the lock.
+  const sh = async (script: string, args: string[], stdin?: string): Promise<boolean> => {
     const r = await run(['sh', '-c', script, 'sh', ...args], stdin === undefined ? undefined : { stdin })
+    if (r.exitCode === LOCKED) return false
     if (r.exitCode !== 0) throw new Error(r.stderr.trim())
+    return true
   }
   return {
     root,
@@ -325,8 +328,13 @@ export async function makeCtx($: any): Promise<Ctx> {
         if (p === statusPath(root)) $.ui.invalidate('ui.render')
       },
       // shortcut: cat writes stdin in one call only up to its buffer size (64 KiB and more); upgrade when $.fs gets an append.
-      append: (p, text) => sh('mkdir -p "$(dirname "$1")" && cat >> "$1"', [p], text),
-      rename: (from, to) => sh('mv -f "$1" "$2"', [from, to]),
+      // mkdir is atomic, so the lock folder has one owner. The trap frees it also when cat fails.
+      append: (p, text, lock) => lock === undefined
+        ? sh('mkdir -p "$(dirname "$1")" && cat >> "$1"', [p], text)
+        : sh(`mkdir -p "$(dirname "$1")" || exit 1; mkdir "$2" 2>/dev/null || exit ${LOCKED}; trap 'rm -rf "$2"' EXIT; printf '%s %s\\n' "$PPID" "$3" > "$2/owner"; cat >> "$1"`, [p, lock.dir, lock.owner], text),
+      lock: (dir, owner) => sh(`mkdir "$1" 2>/dev/null || exit ${LOCKED}; printf '%s %s\\n' "$PPID" "$2" > "$1/owner"`, [dir, owner]),
+      unlock: async dir => void await sh('rm -rf "$1"', [dir]),
+      rename: async (from, to) => void await sh('mv -f "$1" "$2"', [from, to]),
       exists: p => $.fs.exists(p),
       list: async p => (await $.fs.list(p)).map((e: { name: string }) => e.name),
     },
