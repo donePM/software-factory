@@ -27,6 +27,7 @@ import type { PaneRow } from '../lib/pane.ts'
 import { logRefresh, refreshSnapshot, statusPath, writeSnapshot } from '../lib/view.ts'
 import type { Snapshot } from '../lib/view.ts'
 import type { Tracker } from '../lib/tracker.ts'
+import { loginSource, withToken } from '../lib/token.ts'
 import type { Ctx, State } from '../lib/types.ts'
 
 export type ToolDef = {
@@ -362,11 +363,13 @@ const MAX_TIMEOUT_MS = 600000
 // any: serve passes its untyped $ on. makeCtx uses only session.root, process.run, clock.sleep, fs and ui.
 export async function makeCtx($: any): Promise<Ctx> {
   const root: string = await $.session.root()
-  const run: Ctx['run'] = (argv, opts) =>
+  const raw: Ctx['run'] = (argv, opts) =>
     $.process.run(argv, {
       ...opts,
       timeoutMs: Math.min(opts?.timeoutMs ?? DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS),
     })
+  // Every gh and git call gets its token from the token source.
+  const run = withToken(raw, loginSource(raw))
   // $.fs has no append, no lock and no rename: the shell does them. Exit code 75 means: another process has the lock.
   const sh = async (script: string, args: string[], stdin?: string): Promise<boolean> => {
     const r = await run(['sh', '-c', script, 'sh', ...args], stdin === undefined ? undefined : { stdin })

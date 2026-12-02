@@ -79,6 +79,9 @@ This loads the branch code in that process only.
   root, now). `hooks/tools.ts` is the only file that knows `$`: it registers each
   tool as `mcp__factory__<name>` (`isDeferred: false`) and maps a `FactoryError`
   to `{ isError: true, result }` with a `Fix:` line.
+  `makeCtx` wraps the run with `withToken` (`lib/token.ts`): each `gh` and `git` call
+  gets its GitHub token from one token source (`login` reads `gh auth token`; `app`
+  and `hosted` come later), as `GH_TOKEN` and a git credential helper for github.com.
 - `plugins/factory/pipeline.md` is the main session's event loop. `/factory:run`
   reads it. The main session starts agents in the background, reacts to their
   notifications, and calls only short tools (`cleanup`, `queue`, `job_create`,

@@ -249,6 +249,23 @@ test('makeCtx notify calls toast and notify once', async () => {
   expect(seen).toEqual(['toast #7 approved: /factory:merge 7', 'notify #7 approved: /factory:merge 7'])
 })
 
+test('makeCtx gives gh the token of the gh login and other commands no token', async () => {
+  const seen: { argv: string[]; env?: Record<string, string> }[] = []
+  const $ = {
+    session: { root: async () => '/repo' },
+    process: {
+      run: async (argv: string[], opts: { env?: Record<string, string> }) => {
+        seen.push({ argv, ...(opts.env ? { env: opts.env } : {}) })
+        return { exitCode: 0, stdout: argv[1] === 'auth' ? 'gho_login\n' : '', stderr: '' }
+      },
+    },
+  }
+  const ctx = await makeCtx($)
+  await ctx.run(['gh', 'api', 'user'])
+  await ctx.run(['npm', 'test'])
+  expect(seen).toEqual([{ argv: ['gh', 'auth', 'token'] }, { argv: ['gh', 'api', 'user'], env: { GH_TOKEN: 'gho_login' } }, { argv: ['npm', 'test'] }])
+})
+
 test('each tool gets its own tool.run hook with a catch, so the hook is the tool body', () => {
   const runs: { matcher: unknown; caught: boolean }[] = []
   const fakeOn = (event: string, a: unknown, b?: unknown) => {
