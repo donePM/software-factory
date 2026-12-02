@@ -27,6 +27,8 @@ export type Job = {
 export const jobDir = (root: string, n: number): string => `${root}/.factory/jobs/${n}`
 export const worktreeDir = (root: string, n: number): string => `${root}/.factory/worktrees/${n}`
 export const branchName = (n: number): string => `factory/${n}`
+// shortcut: issue numbers 20000 apart share a port, and a host service on the port is not detected; upgrade when jobs of two repos or other services collide
+export const jobPort = (n: number): number => 20000 + (n % 20000)
 
 const SHA40 = /^[0-9a-f]{40}$/
 const REVIEWERS: readonly string[] = ['code', 'security', 'ux', 'ui']
@@ -164,6 +166,7 @@ export function renderJob(j: Job): string {
     `- Spec updated: ${j.specUpdated ?? 'none'}`,
     `- Reviewed: ${j.reviewed ?? 'none'}`,
     `- Language: ${j.language}`,
+    `- Port: ${jobPort(j.issue)}`,
     '',
     '## Route',
   ]

@@ -502,3 +502,25 @@ test('gate fails on a red custom check and runs the rest', async () => {
   expect(md).toContain('| check | custom | `false` | 1 |')
   expect(md).not.toContain('Missing tool')
 })
+
+test('the start step gets the job port as PORT', async () => {
+  const env = async (port?: number) => {
+    const ctx = make({ stacks: [{ id: 'node', path: '.', steps: { start: 'node server.js' } }] })
+    const runs: { argv: string; env?: Record<string, string> }[] = []
+    const inner = ctx.run
+    ctx.run = async (argv, opts) => {
+      runs.push({ argv: argv.join(' '), env: opts?.env })
+      return inner(argv, opts)
+    }
+    await runGate(ctx, port === undefined ? { worktree: WT, round: 'setup' } : { worktree: WT, round: 'setup', port })
+    return runs
+  }
+  const job = await env(20195)
+  expect(job.find(r => r.argv === 'sh -c node server.js')?.env).toEqual({ PORT: '20195' })
+  expect(job.find(r => r.argv === 'npm run test')).toBeDefined()
+  expect(job.find(r => r.argv === 'npm run test')?.env).toBeUndefined()
+  expect(job.filter(r => r.env !== undefined)).toHaveLength(1)
+  const setup = await env()
+  expect(setup.find(r => r.argv === 'sh -c node server.js')).toBeDefined()
+  expect(setup.filter(r => r.env !== undefined)).toEqual([])
+})

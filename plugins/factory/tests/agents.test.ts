@@ -931,3 +931,10 @@ test('pipeline retries the gate-runner once when the gate did not run', () => {
   const retry = GATE_FINISHED.slice(0, GATE_FINISHED.indexOf('Else read the first line'))
   for (const s of sentences(retry.split('\n').slice(1).join('\n').replace(/<!--.*-->/g, ''))) expect(s.trim().split(/\s+/).length).toBeLessThanOrEqual(20)
 })
+
+test('ui-reviewer starts the app on the job port', () => {
+  const t = lastSection(TEXTS['agents/ui-reviewer.md'], 'Screenshots') ?? ''
+  expect(t).toContain('`PORT`')
+  expect(t).toContain('`<jobDir>/job.md`')
+  expect(t).toContain('http://localhost:<Port>')
+})

@@ -325,6 +325,20 @@ test('a failing gate is never recorded', async () => {
   expect(attempts(ctx)).toBe(2)
 })
 
+test('gateJob runs the start step with the job port', async () => {
+  const config = JSON.stringify({ ...defaultConfig('u', 'main', [{ id: 'node', path: '.', steps: { start: 'node server.js' } }]), maxRounds: 3 })
+  const { ctx } = inBuild({ '/repo/.factory/config.json': config })
+  const envs: Record<string, Record<string, string> | undefined> = {}
+  const inner = ctx.run
+  ctx.run = async (argv, opts) => {
+    envs[argv.join(' ')] = opts?.env
+    return inner(argv, opts)
+  }
+  await gateJob(ctx, 7, 'round-1')
+  expect(Object.keys(envs)).toContain('sh -c node server.js')
+  expect(envs['sh -c node server.js']).toEqual({ PORT: '20007' })
+})
+
 test('review records the pushed commit as the reviewed commit', async () => {
   const { ctx, t } = inBuild()
   await jobAdvance(ctx, t, { issue: 7, to: 'review' })

@@ -80,9 +80,10 @@ under `## Checked`.
 ## Screenshots
 Take screenshots only when the change has a visual surface and you can start
 the app. Find the start command in the repo (for example `package.json` or the
-README). Start the app from the worktree. Take screenshots of the changed
-screens at 1280x800 and at 390x844. Use the first tool that is already
-installed. Do not install anything:
+README). Start the app from the worktree. Set the environment variable `PORT`
+to the `Port` value of `<jobDir>/job.md`. Open the app at `http://localhost:<Port>`.
+Take screenshots of the changed screens at 1280x800 and at 390x844. Use the
+first tool that is already installed. Do not install anything:
 - `npx --no-install playwright screenshot --viewport-size=1280,800 <url> <file>`
 - a Chrome or Chromium binary (`google-chrome`, `chromium`, or
   `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`) with
