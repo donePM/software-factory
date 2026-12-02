@@ -50,12 +50,11 @@ const reviewFix = async (t: Tracker, ticket: Ticket): Promise<string> => atRound
 // GitHub does not allow a review on your own PR, so the approval then becomes a marker comment.
 async function record(t: Tracker, issue: number, pr: PrState, sha: string): Promise<'review' | 'comment'> {
   const login = await t.login()
-  if (pr.author === login) {
-    await t.upsertComment(issue, 'approval', approvalBody(login, sha))
-    return 'comment'
-  }
-  await t.approvePr(pr.number, approvalBody(login, sha))
-  return 'review'
+  const body = approvalBody(login, sha)
+  if (pr.author !== login) await t.approvePr(pr.number, body)
+  // The comment also shows the approval in issue.md, because a PR review is not an issue comment.
+  await t.upsertComment(issue, 'approval', body)
+  return pr.author === login ? 'comment' : 'review'
 }
 
 // HEAD must be the reviewed commit, or a chain of sync merges on top of it that earlier merge runs made.

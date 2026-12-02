@@ -192,12 +192,13 @@ test('approve on an own PR writes a comment', async () => {
   expect(t.states).toEqual([])
 })
 
-test('approve on a foreign PR approves', async () => {
+test('approve on a foreign PR also writes the approval comment', async () => {
   const { ctx, t } = setup({ author: 'bob' })
   const r = await approve(ctx, t, 7)
   expect(r).toEqual({ issue: 7, pr: 9, how: 'review' })
-  expect(t.reviews).toEqual([`Approved by @op for merge. Reviewed commit: ${HEAD}.`])
-  expect(t.upserts).toEqual([])
+  const body = `Approved by @op for merge. Reviewed commit: ${HEAD}.`
+  expect(t.reviews).toEqual([body])
+  expect(t.upserts).toEqual([{ name: 'approval', body }])
 })
 
 test('approve refuses a job that is not approved or needs-human', async () => {

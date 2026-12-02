@@ -105,6 +105,12 @@ List the commits after that time with `git rev-list --since=<time> HEAD` in the 
 Check that these commits do not change what the answer depends on.
 When both conditions are true, do not escalate for that question. Note the answer in `## Checks`.
 A new question still gives `ESCALATE`. A change to what the answer depends on also gives `ESCALATE`.
+An `## Operator approval` section later than the `## Last escalation` time counts as an answer to the quoted question.
+Read the `Reviewed commit: <sha>.` line of the approval.
+Check the escalated scope with `git diff <sha> HEAD -- <files>` in the worktree.
+When the escalated code is the same, apart from lines from the base branch, do not escalate for that question.
+When a commit after `<sha>` changes the escalated code, give `ESCALATE`.
+The approval accepts no review finding, no gate failure, and no `## Diff` finding.
 The answer removes no other reason to escalate. The answer is no merge approval.
 
 ## Lean rules

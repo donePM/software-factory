@@ -683,6 +683,16 @@ test('approver does not ask an answered question again', () => {
   for (const s of sentences(APPROVER_ANSWERED.split('\n').slice(1).join('\n'))) expect(s.split(/\s+/).length).toBeLessThanOrEqual(20)
 })
 
+test('approver counts the operator approval as an answer', () => {
+  const t = oneLine(APPROVER_ANSWERED)
+  expect(t).toContain('An `## Operator approval` section later than the `## Last escalation` time counts as an answer to the quoted question.')
+  expect(t).toContain('Read the `Reviewed commit: <sha>.` line of the approval.')
+  expect(t).toContain('Check the escalated scope with `git diff <sha> HEAD -- <files>` in the worktree.')
+  expect(t).toContain('When the escalated code is the same, apart from lines from the base branch, do not escalate for that question.')
+  expect(t).toContain('When a commit after `<sha>` changes the escalated code, give `ESCALATE`.')
+  expect(t).toContain('The approval accepts no review finding, no gate failure, and no `## Diff` finding.')
+})
+
 const APPROVER_DECIDE_SCOPE = block(['agents/approver.md'], '- The spec obeys')
 const SPEC_WRITER_SCOPE = block(['agents/spec-writer.md'], '- Spec one change', '  part from the')
 const SPEC_WRITER_RUNNING_READ = block(['agents/spec-writer.md'], '- `<jobDir>/running.md`: the', '  It is never')
