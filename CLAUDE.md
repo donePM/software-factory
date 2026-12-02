@@ -79,6 +79,9 @@ This loads the branch code in that process only.
   reads it. The main session starts agents in the background, reacts to their
   notifications, and calls only short tools (`cleanup`, `queue`, `job_create`,
   `job_sync`, `job_advance`, `status`, `approve`, `issue_comment`).
+  `/factory:run` without a number then watches the queue: a session cron
+  (`CronCreate`) checks it every 10 minutes until the operator asks to stop
+  (`CronDelete`) or the session ends.
 - `plugins/factory/agents/*.md`: `intake`, `spec-writer`, `builder`, the
   `code|security|ux|ui` reviewers, `approver`, `gate-runner`, `merger`,
   `documenter`, `planner`, and `auditor`. The planner reads `<planDir>/idea.md` and writes
