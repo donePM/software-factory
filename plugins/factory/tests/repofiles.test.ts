@@ -1,5 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 import { FactoryError } from '../lib/exec.ts'
+import { CC_ERE, CC_PATTERN } from '../lib/conventional.ts'
 import { planRepoFiles, writeRepoFiles } from '../lib/repofiles.ts'
 import { fakeCtx, type Reply } from './support/host.ts'
 
@@ -13,7 +14,7 @@ const NODE = [{ id: 'node', path: '.' }]
 test('plan lists only the missing common files', async () => {
   const ctx = fakeCtx({ replies, files: { '/repo/README.md': 'mine\n', '/repo/.editorconfig': 'x\n' } })
   const r = await planRepoFiles(ctx, 'a/b', NODE)
-  expect(r.files.map(f => f.path)).toEqual(['CHANGELOG.md', '.gitignore', 'SECURITY.md', '.github/pull_request_template.md', '.github/release.yml', '.github/dependabot.yml'])
+  expect(r.files.map(f => f.path)).toEqual(['CHANGELOG.md', '.gitignore', 'SECURITY.md', '.github/pull_request_template.md', '.github/release.yml', '.github/dependabot.yml', '.github/workflows/conventional.yml'])
   expect(r.askLicense).toBe(true)
   expect(ctx.files['/repo/README.md']).toBe('mine\n')
 })
@@ -21,7 +22,7 @@ test('plan lists only the missing common files', async () => {
 test('plan fills the templates from repo and stacks', async () => {
   const r = await planRepoFiles(fakeCtx({ replies }), 'a/b', NODE, 'mit')
   const text = (p: string) => r.files.find(f => f.path === p)!.content
-  expect(r.files.map(f => f.path)).toEqual(['README.md', 'CHANGELOG.md', '.gitignore', '.editorconfig', 'SECURITY.md', 'LICENSE', '.github/pull_request_template.md', '.github/release.yml', '.github/dependabot.yml'])
+  expect(r.files.map(f => f.path)).toEqual(['README.md', 'CHANGELOG.md', '.gitignore', '.editorconfig', 'SECURITY.md', 'LICENSE', '.github/pull_request_template.md', '.github/release.yml', '.github/dependabot.yml', '.github/workflows/conventional.yml'])
   expect(text('README.md')).toContain('# b\n')
   expect(text('README.md')).toContain('Tiny tool.')
   expect(text('README.md')).toContain('actions/workflows/tests.yml/badge.svg')
@@ -83,5 +84,33 @@ test('plan adds the PR template, release.yml and dependabot.yml', async () => {
 test('an existing PR template, release.yml or dependabot.yml stays unchanged', async () => {
   const files = { '/repo/.github/pull_request_template.md': 'a', '/repo/.github/release.yml': 'b', '/repo/.github/dependabot.yml': 'c' }
   const r = await planRepoFiles(fakeCtx({ replies, files }), 'a/b', NODE, 'none')
-  expect(r.files.some(f => f.path.startsWith('.github/'))).toBe(false)
+  expect(r.files.some(f => f.path.startsWith('.github/') && !f.path.startsWith('.github/workflows/'))).toBe(false)
+})
+
+test('plan adds conventional.yml with the gate pattern, the base branch and a label job without checkout', async () => {
+  const r = await planRepoFiles(fakeCtx({ replies }), 'a/b', NODE, 'none', 'trunk')
+  const yml = r.files.find(f => f.path === '.github/workflows/conventional.yml')!.content
+  expect(yml).toContain(`re='${CC_ERE}'`)
+  expect(yml).toContain('branches: [trunk]')
+  expect(yml).toContain('pull_request_target:')
+  expect(yml).toContain('types: [opened, edited, synchronize, reopened]')
+  expect(yml).toContain('GITHUB_STEP_SUMMARY')
+  expect(yml).toContain('type:breaking')
+  expect(yml).toContain('pull-requests: write')
+  expect(yml).not.toContain('actions/checkout')
+  expect(yml).not.toContain('uses:')
+  // Untrusted text reaches the shell only through env, never through an expression in run.
+  const runs = [...yml.matchAll(/run: \|\n((?: {10}.*\n|\n)*)/g)].map(m => m[1]!)
+  expect(runs.length).toBe(2)
+  for (const run of runs) expect(run).not.toContain('${{')
+})
+
+test('the workflow pattern accepts and rejects the same titles as the gate', () => {
+  const ere = new RegExp(CC_ERE.replace('[^[:space:]]', '\\S'))
+  for (const t of ['feat: x', 'fix(api)!: y', 'chore(deps): bump', 'Feat: x', 'feat:x', 'feat(API): x', 'update readme']) expect(ere.test(t)).toBe(CC_PATTERN.test(t))
+})
+
+test('an existing conventional.yml stays unchanged', async () => {
+  const r = await planRepoFiles(fakeCtx({ replies, files: { '/repo/.github/workflows/conventional.yml': 'x' } }), 'a/b', NODE, 'none')
+  expect(r.files.some(f => f.path === '.github/workflows/conventional.yml')).toBe(false)
 })

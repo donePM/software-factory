@@ -97,11 +97,11 @@ export async function setup(ctx: Ctx, input: SetupInput): Promise<SetupReport> {
   const enableWiki = cfg.docs?.target === 'wiki' && (await wikiOn(ctx, repo)) === false
   if (!input.apply) {
     const standard = await githubTracker(ctx, repo).applyStandard(false, cfg.baseBranch)
-    const plan = await planRepoFiles(ctx, repo, cfg.stacks, input.license)
+    const plan = await planRepoFiles(ctx, repo, cfg.stacks, input.license, cfg.baseBranch)
     return { checks, config: cfg, applied: false, ...empty, migrated, standard, files: plan.files, askLicense: plan.askLicense, labels: labelSet().length, next: ['Run setup again with apply true.'], askProject, askLanguage, askDocs, enableWiki }
   }
 
-  const plan = await planRepoFiles(ctx, repo, cfg.stacks, input.license)
+  const plan = await planRepoFiles(ctx, repo, cfg.stacks, input.license, cfg.baseBranch)
   const created = !exists
   if (created || JSON.stringify(cfg) !== stored) await writeConfig(ctx, cfg)
   const ignorePath = `${ctx.root}/.factory/.gitignore`

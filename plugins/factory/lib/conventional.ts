@@ -19,3 +19,6 @@ export function typeOf(title: string): { type: string; breaking: boolean } | nul
   const m = CC_PATTERN.exec(title)
   return m ? { type: m[1]!, breaking: m[3] === '!' } : null
 }
+
+// CC_PATTERN as a POSIX ERE for the Bash check in conventional.yml. ERE has no \S.
+export const CC_ERE = CC_PATTERN.source.replace('\\S', '[^[:space:]]')

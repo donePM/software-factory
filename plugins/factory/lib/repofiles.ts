@@ -1,3 +1,4 @@
+import { CC_ERE } from './conventional.ts'
 import { FactoryError } from './exec.ts'
 import type { Ctx } from './types.ts'
 
@@ -112,6 +113,81 @@ function dependabot(stacks: { id: string; path: string }[]): string {
   return `version: 2\nupdates:\n${entries.join('')}`
 }
 
+// Checks the PR title and commits with the gate pattern, and sets the type label. Bash and gh only, no foreign action.
+// The label job runs on pull_request_target for fork PRs too: it reads the title from the event and never checks out PR code.
+function conventional(base: string): string {
+  return `name: conventional
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+  pull_request_target:
+    types: [opened, edited, reopened]
+  push:
+    branches: [${base}]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    if: github.event_name != 'pull_request_target'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the PR title and the commits
+        env:
+          GH_TOKEN: \${{ github.token }}
+          REPO: \${{ github.repository }}
+          PR: \${{ github.event.pull_request.number }}
+          TITLE: \${{ github.event.pull_request.title }}
+        run: |
+          re='${CC_ERE}'
+          bad=0
+          report() { echo "- \\\`$1\\\`: $2" >> "$GITHUB_STEP_SUMMARY"; bad=1; }
+          echo "## Conventional Commits" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            [[ $TITLE =~ $re ]] || report "$TITLE" "the PR title is not type(scope)!: description"
+            subjects=$(gh api --paginate "repos/$REPO/pulls/$PR/commits" --jq '.[] | select((.parents | length) == 1) | .commit.message | split("\\n")[0]')
+          else
+            subjects=$(jq -r '.commits[] | select(.distinct) | .message | split("\\n")[0]' "$GITHUB_EVENT_PATH")
+          fi
+          while IFS= read -r s; do
+            [ -z "$s" ] || [[ $s =~ $re ]] || report "$s" "the commit message is not type(scope)!: description"
+          done <<< "$subjects"
+          [ "$bad" = 0 ] && echo "All titles and commits follow Conventional Commits 1.0.0." >> "$GITHUB_STEP_SUMMARY"
+          # A push cannot be undone here: it only reports.
+          [ "$GITHUB_EVENT_NAME" = push ] || exit "$bad"
+
+  label:
+    if: github.event_name == 'pull_request_target'
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+      issues: write
+    steps:
+      - name: Set the type label from the PR title
+        env:
+          GH_TOKEN: \${{ github.token }}
+          REPO: \${{ github.repository }}
+          PR: \${{ github.event.pull_request.number }}
+          TITLE: \${{ github.event.pull_request.title }}
+        run: |
+          re='${CC_ERE}'
+          want=()
+          if [[ $TITLE =~ $re ]]; then
+            want+=("type:\${BASH_REMATCH[1]}")
+            [ "\${BASH_REMATCH[3]}" = '!' ] && want+=("type:breaking")
+          fi
+          have=$(jq -r '.pull_request.labels[].name | select(startswith("type:"))' "$GITHUB_EVENT_PATH")
+          for l in $have; do
+            [[ " \${want[*]} " == *" $l "* ]] || gh api -X DELETE "repos/$REPO/issues/$PR/labels/$l" > /dev/null
+          done
+          for l in "\${want[@]}"; do
+            grep -qxF "$l" <<< "$have" || gh api -X POST "repos/$REPO/issues/$PR/labels" -f "labels[]=$l" > /dev/null
+          done
+`
+}
+
 async function ghJson(ctx: Ctx, path: string): Promise<Record<string, unknown> | undefined> {
   const r = await ctx.run(['gh', 'api', path])
   if (r.exitCode !== 0) return undefined
@@ -189,8 +265,8 @@ async function licenseText(ctx: Ctx, repo: string, key: string): Promise<string>
   return body.replaceAll('[year]', String(ctx.now().getUTCFullYear())).replaceAll('[fullname]', repo.split('/')[0] ?? repo)
 }
 
-// The missing common files with their content. Existing files never appear. license: an SPDX key, or none for no LICENSE.
-export async function planRepoFiles(ctx: Ctx, repo: string, stacks: { id: string; path: string }[], license?: string): Promise<RepoFilePlan> {
+// The missing common files with their content. Existing files never appear. license: an SPDX key, or none for no LICENSE. base: the branch that conventional.yml checks on push.
+export async function planRepoFiles(ctx: Ctx, repo: string, stacks: { id: string; path: string }[], license?: string, base = 'main'): Promise<RepoFilePlan> {
   const ids = stacks.map(s => s.id)
   const missing = async (p: string) => !(await ctx.fs.exists(`${ctx.root}/${p}`))
   const wantLicense = license !== undefined && license !== 'none'
@@ -210,6 +286,7 @@ export async function planRepoFiles(ctx: Ctx, repo: string, stacks: { id: string
   if (await missing('.github/pull_request_template.md')) add('.github/pull_request_template.md', PR_TEMPLATE)
   if (await missing('.github/release.yml')) add('.github/release.yml', RELEASE)
   if (await missing('.github/dependabot.yml')) add('.github/dependabot.yml', dependabot(stacks))
+  if (await missing('.github/workflows/conventional.yml')) add('.github/workflows/conventional.yml', conventional(base))
   return { files, askLicense: !hasLicense && license === undefined }
 }
 
