@@ -16,11 +16,40 @@ async function tool(ctx: Ctx, name: string): Promise<Check> {
   return { check: name, ok: false, detail: `${name} is not installed`, fix: `brew install ${name}` }
 }
 
-async function req(ctx: Ctx, r: ToolReq): Promise<Check> {
+// The detection version key of each tool that a version manager installs. Other tools have no version check.
+const RUNTIMES: Record<string, string> = { node: 'node', php: 'php', go: 'go', python3: 'python' }
+const MISE_FILES = ['mise.toml', '.mise.toml', '.tool-versions']
+
+type Version = [number, number]
+
+const versionsIn = (text: string): Version[] =>
+  [...text.matchAll(/(\d+)(?:\.(\d+))?/g)].map(m => [Number(m[1]), Number(m[2] ?? 0)])
+
+const older = (a: Version, b: Version): boolean => a[0] < b[0] || (a[0] === b[0] && a[1] < b[1])
+
+// shortcut: the lowest version in the wanted text is the minimum (^8.2 || ^9.0 -> 8.2), no range parser; upgrade when a repo needs an upper bound.
+export function tooOld(installed: string, wanted: string): string | null {
+  const have = /(\d+)\.(\d+)/.exec(installed)
+  const want = versionsIn(wanted).reduce<Version | null>((low, v) => (low === null || older(v, low) ? v : low), null)
+  if (have === null || want === null) return null
+  const v: Version = [Number(have[1]), Number(have[2])]
+  return older(v, want) ? `${v[0]}.${v[1]}` : null
+}
+
+async function req(ctx: Ctx, r: ToolReq, wanted: string | undefined, mise: boolean): Promise<Check> {
   const res = await ctx.run([r.cmd, ...r.versionArgs])
   const check = r.cmd === 'sh' ? 'engine types' : r.cmd
-  if (res.exitCode === 0) return { check, ok: true, detail: first(res.stdout) || 'ok' }
-  return { check, ok: false, detail: `${check} is not available`, fix: r.fix }
+  const fix = mise && r.cmd in RUNTIMES ? 'mise install' : r.fix
+  if (res.exitCode !== 0) return { check, ok: false, detail: `${check} is not available`, fix }
+  const detail = first(res.stdout) || 'ok'
+  const old = wanted === undefined ? null : tooOld(detail, wanted)
+  if (old !== null) return { check, ok: false, detail: `${check} ${old} is older than ${wanted}`, fix }
+  return { check, ok: true, detail }
+}
+
+async function usesMise(ctx: Ctx): Promise<boolean> {
+  for (const f of MISE_FILES) if (await ctx.fs.exists(`${ctx.root}/${f}`)) return true
+  return false
 }
 
 async function stackChecks(ctx: Ctx, stacks: StackRef[]): Promise<Check[]> {
@@ -30,6 +59,7 @@ async function stackChecks(ctx: Ctx, stacks: StackRef[]): Promise<Check[]> {
   } catch (e) {
     return [{ check: 'stacks', ok: false, detail: `stack detection failed: ${(e as Error).message}`, fix: 'Run the factory inside a git repository.' }]
   }
+  const mise = await usesMise(ctx)
   const out: Check[] = []
   const seen = new Set<string>()
   for (const d of found) {
@@ -39,7 +69,8 @@ async function stackChecks(ctx: Ctx, stacks: StackRef[]): Promise<Check[]> {
       const key = JSON.stringify([r.cmd, r.versionArgs])
       if (seen.has(key)) continue
       seen.add(key)
-      out.push(await req(ctx, r))
+      const versionKey = RUNTIMES[r.cmd]
+      out.push(await req(ctx, r, versionKey === undefined ? undefined : d.versions[versionKey], mise))
     }
   }
   return out

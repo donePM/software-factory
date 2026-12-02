@@ -166,3 +166,42 @@ test('runs no wiki check without a wiki target', async () => {
   await invoke(def, tool, {})
   expect(tool.calls.some(wikiCall)).toBe(false)
 })
+
+const phpRepo = (extra: Record<string, string> = {}, php = 'PHP 8.3.1 (cli)'): { replies: Reply[]; files: Record<string, string> } => {
+  const files = { '/repo/composer.json': '{"require":{"php":"^8.2 || ^9.0"}}', ...extra }
+  const replies: Reply[] = [
+    ...good.filter(r => r.argv[1] !== '-C'),
+    { argv: ['git', '-C', '/repo', 'ls-files'], result: { stdout: Object.keys(files).map(f => f.slice('/repo/'.length)).join('\n') } },
+    { argv: ['php', '--version'], result: { stdout: php } },
+  ]
+  return { replies, files }
+}
+
+test('doctor passes a stack tool with a version that the project allows', async () => {
+  const c = (await doctor(fakeCtx(phpRepo()), [])).find(x => x.check === 'php')!
+  expect(c).toMatchObject({ ok: true, detail: 'PHP 8.3.1 (cli)' })
+})
+
+test('doctor reports a stack tool that is older than the project wants', async () => {
+  const c = (await doctor(fakeCtx(phpRepo({}, 'PHP 8.1.4 (cli)')), [])).find(x => x.check === 'php')!
+  expect(c.ok).toBe(false)
+  expect(c.detail).toBe('php 8.1 is older than ^8.2 || ^9.0')
+  expect(c.fix).toBe('brew install php')
+})
+
+test('doctor gives a brew fix for a missing stack tool', async () => {
+  const c = (await doctor(fakeCtx(phpRepo()), [])).find(x => x.check === 'composer')!
+  expect(c).toMatchObject({ ok: false, fix: 'brew install composer' })
+})
+
+test('doctor gives mise install as the fix when the project uses mise', async () => {
+  for (const f of ['mise.toml', '.mise.toml', '.tool-versions']) {
+    const c = (await doctor(fakeCtx(phpRepo({ [`/repo/${f}`]: 'php 8.3\n' }, 'PHP 8.1.4 (cli)')), [])).find(x => x.check === 'php')!
+    expect(c).toMatchObject({ ok: false, fix: 'mise install' })
+  }
+})
+
+test('doctor keeps the stack fix for a tool that mise does not pin', async () => {
+  const c = (await doctor(fakeCtx(phpRepo({ '/repo/.tool-versions': 'php 8.3\n' })), [])).find(x => x.check === 'composer')!
+  expect(c.fix).toBe('brew install composer')
+})
