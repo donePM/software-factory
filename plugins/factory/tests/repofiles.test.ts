@@ -1,0 +1,67 @@
+import { expect, test } from 'claude-code/testing'
+import { FactoryError } from '../lib/exec.ts'
+import { planRepoFiles, writeRepoFiles } from '../lib/repofiles.ts'
+import { fakeCtx, type Reply } from './support/host.ts'
+
+const replies: Reply[] = [
+  { argv: ['gh', 'api', 'repos/a/b'], result: { stdout: '{"description":"Tiny tool."}' } },
+  { argv: ['gh', 'api', 'gitignore/templates/Node'], result: { stdout: '{"source":"node_modules/\\n"}' } },
+  { argv: ['gh', 'api', 'licenses/mit'], result: { stdout: '{"body":"Copyright (c) [year] [fullname]\\n"}' } },
+]
+const NODE = [{ id: 'node', path: '.' }]
+
+test('plan lists only the missing common files', async () => {
+  const ctx = fakeCtx({ replies, files: { '/repo/README.md': 'mine\n', '/repo/.editorconfig': 'x\n' } })
+  const r = await planRepoFiles(ctx, 'a/b', NODE)
+  expect(r.files.map(f => f.path)).toEqual(['CHANGELOG.md', '.gitignore', 'SECURITY.md'])
+  expect(r.askLicense).toBe(true)
+  expect(ctx.files['/repo/README.md']).toBe('mine\n')
+})
+
+test('plan fills the templates from repo and stacks', async () => {
+  const r = await planRepoFiles(fakeCtx({ replies }), 'a/b', NODE, 'mit')
+  const text = (p: string) => r.files.find(f => f.path === p)!.content
+  expect(r.files.map(f => f.path)).toEqual(['README.md', 'CHANGELOG.md', '.gitignore', '.editorconfig', 'SECURITY.md', 'LICENSE'])
+  expect(text('README.md')).toContain('# b\n')
+  expect(text('README.md')).toContain('Tiny tool.')
+  expect(text('README.md')).toContain('actions/workflows/tests.yml/badge.svg')
+  expect(text('README.md')).toContain('img.shields.io/github/license/a/b')
+  expect(text('CHANGELOG.md')).toContain('## [Unreleased]')
+  expect(text('.gitignore')).toContain('node_modules/')
+  expect(text('.gitignore')).toContain('.DS_Store')
+  expect(text('.gitignore')).toContain('!.env.example')
+  expect(text('.editorconfig')).toContain('end_of_line = lf')
+  expect(text('SECURITY.md')).toContain('https://github.com/a/b/security/advisories/new')
+  expect(text('LICENSE')).toBe('Copyright (c) 2026 a\n')
+  expect(r.askLicense).toBe(false)
+})
+
+test('license none creates no LICENSE and the README says so', async () => {
+  const r = await planRepoFiles(fakeCtx({ replies }), 'a/b', [], 'none')
+  expect(r.files.some(f => f.path === 'LICENSE')).toBe(false)
+  expect(r.askLicense).toBe(false)
+  const readme = r.files.find(f => f.path === 'README.md')!.content
+  expect(readme).toContain('No license yet.')
+  expect(readme).not.toContain('github/license')
+})
+
+test('an existing LICENSE asks nothing', async () => {
+  const r = await planRepoFiles(fakeCtx({ replies, files: { '/repo/LICENSE': 'x' } }), 'a/b', [])
+  expect(r.askLicense).toBe(false)
+})
+
+test('an unknown license key fails with a fix', async () => {
+  const err = await planRepoFiles(fakeCtx({ replies }), 'a/b', [], 'nope').catch(e => e)
+  expect(err).toBeInstanceOf(FactoryError)
+  expect((err as FactoryError).code).toBe('bad-input')
+})
+
+test('write creates the missing files and keeps the existing ones', async () => {
+  const ctx = fakeCtx({ replies, files: { '/repo/README.md': 'mine\n' } })
+  const plan = await planRepoFiles(ctx, 'a/b', NODE)
+  const written = await writeRepoFiles(ctx, plan.files)
+  expect(written.every(f => f.created)).toBe(true)
+  expect(ctx.files['/repo/README.md']).toBe('mine\n')
+  expect(ctx.files['/repo/CHANGELOG.md']).toContain('Keep a Changelog')
+  expect(ctx.files['/repo/LICENSE']).toBeUndefined()
+})

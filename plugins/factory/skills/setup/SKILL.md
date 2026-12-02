@@ -18,6 +18,7 @@ Follow `${CLAUDE_PLUGIN_ROOT}/ste.md` for all text to the user.
    - The detected stacks. The list can be empty for now.
    - Each `standard` entry with `ok: false`. These are repo settings that differ from the factory standard.
    - `enableWiki: true` as a repo change: setup turns on the GitHub wiki of the repo.
+   - Each entry of `files`: a missing project file that setup will create. Show its `path` and its `content` as a diff of a new file (each line with `+`). Setup never changes a file that exists.
 4. Ask with `AskUserQuestion`. Put the recommended answer first and add "(recommended)" to it. Ask whether to apply the setup. Ask about concurrency only if the user wants to change it. The default is 4.
    - When the preview has `askProject: true` and the user did not type `/factory:setup project`, also ask about the board.
      The question: "Show the factory tickets on a Kanban board in GitHub Projects? The board needs the `project` token scope. This scope gives write access to all your GitHub projects, not only this one."
@@ -28,6 +29,9 @@ Follow `${CLAUDE_PLUGIN_ROOT}/ste.md` for all text to the user.
    - When the preview has `askDocs: true`, also ask for the docs target.
      The question: "Where must the factory write the docs?"
      The answers: "docs/ folder (recommended)" first, then "GitHub wiki", then "Ask later".
+   - When the preview has `askLicense: true`, also ask for the license.
+     The question: "Which license must the project have? Without a license, setup creates no LICENSE file."
+     The answers: "MIT (recommended)" first, then "No license". The user can type another SPDX key, for example `apache-2.0`.
 5. Call `mcp__factory__setup` with `apply: true`, plus `baseBranch` or `concurrency` if the user chose them. Tell the user what was created.
    - Show each `standard` entry of the report with `ok: false` as a gap: its `key`, its `actual` value, and its `fix`. GitHub refused these settings. The user sets them by hand.
    - When the user typed `/factory:setup project`, pass `project: true` in steps 1 and 5.
@@ -35,6 +39,9 @@ Follow `${CLAUDE_PLUGIN_ROOT}/ste.md` for all text to the user.
    - When you asked for the language in step 4, pass the answer as `language`, for example `language: "Deutsch"`. Pass `language: "English"` for "English (recommended)". With no answer, pass no `language`.
    - On a `language must be a short single-line name` error, ask for the language again. Use only letters, spaces, `(`, `)` and `-`.
    - When you asked for the docs target in step 4, pass `docs: "docs"` for "docs/ folder", `docs: "wiki"` for "GitHub wiki". For "Ask later", pass no `docs`.
+   - When you asked for the license in step 4, pass `license: "mit"` for "MIT", `license: "none"` for "No license", or the typed key. With no answer, pass no `license`.
+   - On a `license` error, show its `fix` and ask for the license again.
+   - Show each entry of `files` with `created: true` as a new file.
    - When the report has `enableWiki: true`, tell the user that setup turned on the GitHub wiki of the repo.
    - When the report has `wiki` with `ok: false`, show its `detail` and its `fix`. The user must do these steps in the browser. Then they run `/factory:setup` again. The setup stays valid.
    - When the report has `project`, show its `url`, the count in `added`, each step of `viewSteps`, and each entry of `warnings`.
@@ -45,6 +52,6 @@ Follow `${CLAUDE_PLUGIN_ROOT}/ste.md` for all text to the user.
    - Give it only one path: `<root>/.factory/gate/setup`. Use the repo root as `<root>`.
    - Stay available while it runs. Answer questions from the user.
    - When the notification comes, report the result. A red result means: first make the project green, then start the factory.
-7. Suggest a commit of `.factory/config.json` with the message `chore(factory): add factory config`. Commit only after the user agrees.
+7. Suggest a commit of `.factory/config.json` with the message `chore(factory): add factory config`, and of the new project files with the message `chore: add common project files`. Commit only after the user agrees.
 
 You can run setup again at any time. It repairs what is missing and migrates the config.

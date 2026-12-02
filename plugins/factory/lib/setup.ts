@@ -7,6 +7,7 @@ import { githubTracker, repoFromUrl } from './github.ts'
 import { labelSet } from './labels.ts'
 import type { Migration } from './migrations/index.ts'
 import { connectProject, type ProjectReport } from './project.ts'
+import { planRepoFiles, type RepoFile, writeRepoFiles } from './repofiles.ts'
 import type { StandardCheck } from './tracker.ts'
 import type { Ctx } from './types.ts'
 
@@ -18,6 +19,8 @@ export type SetupInput = {
   project?: boolean
   language?: string
   docs?: 'docs' | 'wiki'
+  // SPDX key of the LICENSE to create, or none. Without it setup creates no LICENSE and asks.
+  license?: string
 }
 export type SetupReport = {
   checks: Check[]
@@ -27,6 +30,8 @@ export type SetupReport = {
   created: boolean
   migrated: string[]
   standard: StandardCheck[]
+  files: RepoFile[]
+  askLicense: boolean
   labels: number
   gitignore: boolean
   sweep: SweepReport
@@ -57,7 +62,7 @@ export async function setup(ctx: Ctx, input: SetupInput): Promise<SetupReport> {
   const stacks: Config['stacks'] = (await detectAll(ctx, ctx.root).catch(() => [])) // doctor reports a failed detection
     .map(d => ({ id: d.stack, path: d.path }))
   const checks = await doctor(ctx, stacks)
-  const empty = { created: false, enableWiki: false, migrated: [], standard: [], labels: 0, gitignore: false, sweep: { removed: [], kept: [], finished: [], docs: [] } }
+  const empty = { files: [], askLicense: false, created: false, enableWiki: false, migrated: [], standard: [], labels: 0, gitignore: false, sweep: { removed: [], kept: [], finished: [], docs: [] } }
   if (checks.some(c => !c.ok)) {
     const failed = checks.filter(c => !c.ok)
     const reason = `checks failed: ${failed.map(c => c.check).join(', ')}`
@@ -92,9 +97,11 @@ export async function setup(ctx: Ctx, input: SetupInput): Promise<SetupReport> {
   const enableWiki = cfg.docs?.target === 'wiki' && (await wikiOn(ctx, repo)) === false
   if (!input.apply) {
     const standard = await githubTracker(ctx, repo).applyStandard(false, cfg.baseBranch)
-    return { checks, config: cfg, applied: false, ...empty, migrated, standard, labels: labelSet().length, next: ['Run setup again with apply true.'], askProject, askLanguage, askDocs, enableWiki }
+    const plan = await planRepoFiles(ctx, repo, cfg.stacks, input.license)
+    return { checks, config: cfg, applied: false, ...empty, migrated, standard, files: plan.files, askLicense: plan.askLicense, labels: labelSet().length, next: ['Run setup again with apply true.'], askProject, askLanguage, askDocs, enableWiki }
   }
 
+  const plan = await planRepoFiles(ctx, repo, cfg.stacks, input.license)
   const created = !exists
   if (created || JSON.stringify(cfg) !== stored) await writeConfig(ctx, cfg)
   const ignorePath = `${ctx.root}/.factory/.gitignore`
@@ -105,14 +112,16 @@ export async function setup(ctx: Ctx, input: SetupInput): Promise<SetupReport> {
   const labels = labelSet()
   await tracker.ensureLabels(labels)
   const standard = await tracker.applyStandard(true, cfg.baseBranch)
+  const files = await writeRepoFiles(ctx, plan.files)
   const swept = await sweep(ctx, tracker)
   const next = ['Commit .factory/config.json (chore(factory): add factory config).', 'Run the gate once on the base branch.']
+  if (files.length > 0) next.splice(1, 0, `Commit the new project files ${files.map(f => f.path).join(', ')} (chore: add common project files).`)
   const edit = enableWiki ? await ctx.run(['gh', 'repo', 'edit', repo, '--enable-wiki']) : undefined
   const wiki = edit !== undefined && edit.exitCode !== 0
     ? { check: 'wiki', ok: false, detail: `gh repo edit failed: ${first(edit.stderr)}`, fix: `You need admin rights to turn on the wiki. Open https://github.com/${repo}/settings and turn on Wikis. Then run setup again.` }
     : cfg.docs?.target === 'wiki' ? await wikiCheck(ctx, repo) : undefined
   if (wiki !== undefined && !wiki.ok && wiki.fix !== undefined) next.push(wiki.fix)
-  const report = { checks, config: cfg, applied: true, created, migrated, standard, labels: labels.length, gitignore: true, sweep: swept, next, askProject, askLanguage, askDocs, enableWiki: edit?.exitCode === 0, wiki }
+  const report = { checks, config: cfg, applied: true, created, migrated, standard, files, askLicense: plan.askLicense, labels: labels.length, gitignore: true, sweep: swept, next, askProject, askLanguage, askDocs, enableWiki: edit?.exitCode === 0, wiki }
   if (cfg.project?.enabled !== true) return report
   const project = await connectProject(ctx, tracker, cfg.project.number)
   if (project.number !== undefined && project.number !== cfg.project.number) {

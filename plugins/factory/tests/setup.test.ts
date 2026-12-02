@@ -525,3 +525,23 @@ test('previews the wiki change', async () => {
   expect((await setup(none, { apply: false, docs: 'docs' })).enableWiki).toBe(false)
   expect(none.calls.some(c => c[1] === 'repo' && c[2] === 'view')).toBe(false)
 })
+
+test('setup without apply previews the missing project files', async () => {
+  const ctx = fakeCtx({ replies: replies(), files: { '/repo/README.md': 'mine\n' } })
+  const r = await setup(ctx, { apply: false })
+  expect(r.files.map(f => f.path)).toEqual(['CHANGELOG.md', '.gitignore', '.editorconfig', 'SECURITY.md'])
+  expect(r.files.every(f => !f.created && f.content !== '')).toBe(true)
+  expect(r.askLicense).toBe(true)
+  expect(Object.keys(ctx.files)).toEqual(['/repo/README.md'])
+})
+
+test('setup with apply creates the missing project files and keeps the existing ones', async () => {
+  const lic: Reply = { argv: ['gh', 'api', 'licenses/mit'], result: { stdout: '{"body":"MIT [year] [fullname]\\n"}' } }
+  const ctx = fakeCtx({ replies: [lic, ...replies()], files: { '/repo/README.md': 'mine\n' } })
+  const r = await setup(ctx, { apply: true, license: 'mit' })
+  expect(r.files.map(f => f.path)).toEqual(['CHANGELOG.md', '.gitignore', '.editorconfig', 'SECURITY.md', 'LICENSE'])
+  expect(r.files.every(f => f.created)).toBe(true)
+  expect(ctx.files['/repo/README.md']).toBe('mine\n')
+  expect(ctx.files['/repo/LICENSE']).toBe('MIT 2026 a\n')
+  expect(r.askLicense).toBe(false)
+})

@@ -41,8 +41,8 @@ In Claude Desktop (Code tab):
 
 Open your project in Claude Code and type `/factory:setup`.
 
-1. **Preview.** Setup first writes nothing. It shows the checks, the planned config, and the repo settings that differ from the factory standard.
-2. **Questions.** Setup asks whether to apply the setup. On the first run, it also asks about the project board (see step 5). The recommended answer is first.
+1. **Preview.** Setup first writes nothing. It shows the checks, the planned config, the repo settings that differ from the factory standard, and the missing project files with their content.
+2. **Questions.** Setup asks whether to apply the setup. On the first run, it also asks about the project board (see step 5). When the project has no `LICENSE`, it asks for a license. "No license" creates no file. The recommended answer is first.
 3. **Apply.** Setup then writes these items:
    - `.factory/config.json`: the settings of the factory. Commit this file.
    - `.factory/.gitignore`: it keeps the job folders and worktrees out of git.
@@ -51,6 +51,7 @@ Open your project in Claude Code and type `/factory:setup`.
    - The branch ruleset `factory-base-protection` on your base branch. It blocks force pushes and the deletion of the branch. A second setup updates this ruleset and does not add a second one.
    - The security and Actions settings: secret scanning with push protection, Dependabot alerts and security updates, private vulnerability reporting, a read-only default Actions token, "Allow GitHub Actions to create and approve pull requests", and actions pinned to a full commit SHA.
      GitHub can refuse a setting, for example without admin rights or on a plan without the feature. Setup then shows the setting as a gap, with the steps to set it by hand.
+   - The missing project files: a `README.md` skeleton with badges, `CHANGELOG.md`, `.gitignore`, `.editorconfig`, `SECURITY.md`, and a `LICENSE` only when you chose a license. Setup never changes a file that exists. Commit the new files.
 4. **Setup gate.** Setup runs the gate one time on your base branch. The gate runs the format, lint, type check, and test steps of your project. A red result means: make your project green first, then start the factory.
 
 At the end, commit the config: `git add .factory/config.json`, then `git commit -m "chore(factory): add factory config"`.
