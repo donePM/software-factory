@@ -116,7 +116,7 @@ export async function mkdirp(ctx: Ctx, dir: string): Promise<void> {
   await must(ctx, ['mkdir', '-p', dir])
 }
 
-function normalize(path: string): string {
+export function normalize(path: string): string {
   const out: string[] = []
   for (const seg of path.split('/')) {
     if (seg === '' || seg === '.') continue

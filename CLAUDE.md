@@ -116,6 +116,9 @@ This loads the branch code in that process only.
   for each write and status change, and the last snapshot refresh. It is append-only; each append and
   each compaction holds the lock folder `.factory/github-log.lock` (atomic mkdir). A write that
   a rate limit left pending goes out on the next tool call. The issue stays the truth.
+- Images: the `assets_upload` tool commits images below `.factory/jobs/` to
+  `<issue>/<round>/<name>` on the orphan branch `factory-assets` (Git Data API,
+  no force) and returns raw URLs pinned to the commit SHA.
 
 ## Invariants (keep them when editing)
 

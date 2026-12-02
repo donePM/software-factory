@@ -1,6 +1,7 @@
 import type { EngineInterface, HookFailure, Register, RenderElement, UiPressArgument } from 'claude-code'
 import { FactoryError } from '../lib/exec.ts'
 import { issueCreate, issueSearch } from '../lib/add.ts'
+import { uploadAssets } from '../lib/assets.ts'
 import { cleanupJob, sweep } from '../lib/cleanup.ts'
 import { issueComment } from '../lib/comment.ts'
 import { configDescribe, configPath, configSet, loadConfig, migrate } from '../lib/config.ts'
@@ -177,6 +178,21 @@ export const TOOLS: ToolDef[] = [
       const cfg = await loadConfig(ctx)
       return release(ctx, repoFromUrl(cfg.tracker.url), cfg.baseBranch, input.apply === true)
     },
+  },
+  {
+    name: 'assets_upload',
+    description: 'Commit images (png, jpg, gif, webp) below .factory/jobs/ to <issue>/<round>/<name> on the orphan branch factory-assets. The first upload creates the branch. Returns the commit sha, the folder link and one raw URL for each image, pinned to the commit SHA: a later upload keeps them valid.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        issue: { type: 'integer', minimum: 1 },
+        round: { type: 'string', pattern: '^[a-z0-9][a-z0-9-]*$' },
+        files: { type: 'array', items: { type: 'string', minLength: 1 }, minItems: 1 },
+      },
+      required: ['issue', 'round', 'files'],
+      additionalProperties: false,
+    },
+    handler: async (ctx, input) => uploadAssets(ctx, repoFromUrl((await loadConfig(ctx)).tracker.url), { issue: issueOf(input), round: input.round, files: input.files }),
   },
   {
     name: 'issue_search',
