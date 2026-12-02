@@ -24,6 +24,7 @@ type RawPr = {
   head: { ref: string; sha: string }; merged_at: string | null; merge_commit_sha: string | null; html_url: string
 }
 type RawReview = { state: string; commit_id: string }
+type Raw = Record<string, unknown>
 type RawLabel = { name: string; color: string; description: string | null }
 
 export const PRIORITIES: readonly string[] = ['Urgent', 'High', 'Medium', 'Low']
@@ -254,24 +255,68 @@ export function githubTracker(ctx: Ctx, repo: string): Tracker {
       }
     },
     async applyStandard(apply) {
-      const read = async (): Promise<StandardCheck[]> => {
-        const raw = await json<Record<string, unknown>>(['api', `repos/${repo}`])
-        return Object.entries(STANDARD).map(([key, want]) => ({
+      const page = `https://github.com/${repo}/settings`
+      // A read that the API refuses (no admin rights, a plan without the feature) gives (unknown): the check stays a gap with its fix.
+      const get = async (path: string): Promise<Raw | undefined> => {
+        try { return JSON.parse(await gh(['api', `repos/${repo}/${path}`])) as Raw } catch { return undefined }
+      }
+      const put = (path: string, body?: unknown): Promise<string> =>
+        body === undefined ? gh(['api', '-X', 'PUT', `repos/${repo}/${path}`]) : api('PUT', path, body)
+      const read = async (): Promise<{ checks: StandardCheck[]; writes: Map<string, () => Promise<unknown>> }> => {
+        const raw = await json<Raw>(['api', `repos/${repo}`])
+        const checks: StandardCheck[] = Object.entries(STANDARD).map(([key, want]) => ({
           key, actual: raw[key] === undefined ? '(missing)' : String(raw[key]), expected: String(want), ok: raw[key] === want,
           fix: `Set ${key} to ${String(want)} in the repository settings.`,
         }))
+        // A 204 means on, a 404 means off.
+        const alerts = await ctx.run(['gh', 'api', `repos/${repo}/vulnerability-alerts`])
+        const pvr = await get('private-vulnerability-reporting')
+        const flow = await get('actions/permissions/workflow')
+        const perms = await get('actions/permissions')
+        const security = (raw.security_and_analysis ?? {}) as Record<string, { status?: unknown } | undefined>
+        const status = (name: string): unknown => security[name]?.status
+        const scan = (name: string) => () =>
+          gh(['api', '-X', 'PATCH', `repos/${repo}`, '--input', '-'], JSON.stringify({ security_and_analysis: { [name]: { status: 'enabled' } } }))
+        const flowWrite = () => put('actions/permissions/workflow', { default_workflow_permissions: 'read', can_approve_pull_request_reviews: true })
+        // The order is the write order: Dependabot security updates need the alerts first.
+        const extra: [string, unknown, unknown, string, () => Promise<unknown>][] = [
+          ['secret_scanning', status('secret_scanning'), 'enabled', `Turn on secret scanning in ${page}/security_analysis.`, scan('secret_scanning')],
+          ['secret_scanning_push_protection', status('secret_scanning_push_protection'), 'enabled', `Turn on push protection for secret scanning in ${page}/security_analysis.`, scan('secret_scanning_push_protection')],
+          ['vulnerability_alerts', alerts.exitCode === 0 ? 'enabled' : /HTTP 404/.test(alerts.stderr) ? 'disabled' : undefined, 'enabled', `Turn on Dependabot alerts in ${page}/security_analysis.`, () => put('vulnerability-alerts')],
+          ['dependabot_security_updates', status('dependabot_security_updates'), 'enabled', `Turn on Dependabot security updates in ${page}/security_analysis.`, () => put('automated-security-fixes')],
+          ['private_vulnerability_reporting', pvr?.enabled, true, `Turn on private vulnerability reporting in ${page}/security_analysis.`, () => put('private-vulnerability-reporting')],
+          ['default_workflow_permissions', flow?.default_workflow_permissions, 'read', `Set the workflow permissions to "Read repository contents and packages permissions" in ${page}/actions.`, flowWrite],
+          ['can_approve_pull_request_reviews', flow?.can_approve_pull_request_reviews, true, `Turn on "Allow GitHub Actions to create and approve pull requests" in ${page}/actions.`, flowWrite],
+          ['sha_pinning_required', perms?.sha_pinning_required, true, `Turn on "Require actions to be pinned to a full-length commit SHA" in ${page}/actions. If the page does not show it, your plan does not offer it yet.`, () => put('actions/permissions', { enabled: perms?.enabled !== false, sha_pinning_required: true })],
+        ]
+        const writes = new Map<string, () => Promise<unknown>>()
+        for (const [key, actual, want, fix, write] of extra) {
+          checks.push({ key, actual: actual === undefined || actual === null ? '(unknown)' : String(actual), expected: String(want), ok: actual === want, fix })
+          writes.set(key, write)
+        }
+        return { checks, writes }
       }
-      const checks = await read()
+      const { checks, writes } = await read()
       const drift = checks.filter(c => !c.ok)
       if (!apply || drift.length === 0) return checks
       // The API rejects one merge commit field without the other.
-      const keys = new Set(drift.map(c => c.key))
+      const keys = new Set(drift.map(c => c.key).filter(k => k in STANDARD))
       if (keys.has('merge_commit_title') || keys.has('merge_commit_message')) {
         keys.add('merge_commit_title').add('merge_commit_message')
       }
-      const patch = Object.fromEntries([...keys].map(k => [k, STANDARD[k]]))
-      await gh(['api', '-X', 'PATCH', `repos/${repo}`, '--input', '-'], JSON.stringify(patch))
-      return read()
+      if (keys.size > 0) {
+        const patch = Object.fromEntries([...keys].map(k => [k, STANDARD[k]]))
+        await gh(['api', '-X', 'PATCH', `repos/${repo}`, '--input', '-'], JSON.stringify(patch))
+      }
+      // Two checks can share one write: each write runs once. A refused write leaves its check a gap.
+      const done = new Set<() => Promise<unknown>>()
+      for (const c of drift) {
+        const write = writes.get(c.key)
+        if (write === undefined || done.has(write)) continue
+        done.add(write)
+        try { await write() } catch { /* the read again reports the gap */ }
+      }
+      return (await read()).checks
     },
   }
   return t

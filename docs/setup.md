@@ -48,6 +48,8 @@ Open your project in Claude Code and type `/factory:setup`.
    - `.factory/.gitignore`: it keeps the job folders and worktrees out of git.
    - The `factory` labels on GitHub. One label per issue shows the state of the job.
    - The repo standard on GitHub: merge commits only, and the branch is deleted after a merge.
+   - The security and Actions settings: secret scanning with push protection, Dependabot alerts and security updates, private vulnerability reporting, a read-only default Actions token, "Allow GitHub Actions to create and approve pull requests", and actions pinned to a full commit SHA.
+     GitHub can refuse a setting, for example without admin rights or on a plan without the feature. Setup then shows the setting as a gap, with the steps to set it by hand.
 4. **Setup gate.** Setup runs the gate one time on your base branch. The gate runs the format, lint, type check, and test steps of your project. A red result means: make your project green first, then start the factory.
 
 At the end, commit the config: `git add .factory/config.json`, then `git commit -m "chore(factory): add factory config"`.

@@ -10,6 +10,7 @@ import { fakeCtx, type Reply } from './support/host.ts'
 const repoJson = JSON.stringify({
   allow_merge_commit: true, allow_squash_merge: false, allow_rebase_merge: false,
   merge_commit_title: 'PR_TITLE', merge_commit_message: 'PR_BODY', delete_branch_on_merge: true, has_issues: true,
+  security_and_analysis: { secret_scanning: { status: 'enabled' }, secret_scanning_push_protection: { status: 'enabled' }, dependabot_security_updates: { status: 'enabled' } },
 })
 const replies = (head = 'refs/remotes/origin/main'): Reply[] => [
   { argv: ['git', '--version'], result: { stdout: 'git version 2' } },
@@ -19,6 +20,10 @@ const replies = (head = 'refs/remotes/origin/main'): Reply[] => [
   { argv: ['git', '-C', '/repo', 'ls-files'], result: { stdout: 'README.md' } },
   { argv: ['git', 'symbolic-ref', 'refs/remotes/origin/HEAD'], result: { stdout: head } },
   { argv: ['gh', 'api', 'repos/a/b'], result: { stdout: repoJson } },
+  { argv: ['gh', 'api', 'repos/a/b/vulnerability-alerts'] },
+  { argv: ['gh', 'api', 'repos/a/b/private-vulnerability-reporting'], result: { stdout: '{"enabled":true}' } },
+  { argv: ['gh', 'api', 'repos/a/b/actions/permissions/workflow'], result: { stdout: '{"default_workflow_permissions":"read","can_approve_pull_request_reviews":true}' } },
+  { argv: ['gh', 'api', 'repos/a/b/actions/permissions'], result: { stdout: '{"enabled":true,"sha_pinning_required":true}' } },
   { argv: ['gh', 'api', 'repos/a/b/labels?per_page=100'] },
   { argv: ['gh', 'api', '-X', 'POST'] },
   { argv: ['gh', 'api', 'repos/a/b/issues?labels=factory&state=open&per_page=100'] },

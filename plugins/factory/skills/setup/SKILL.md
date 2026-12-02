@@ -29,6 +29,7 @@ Follow `${CLAUDE_PLUGIN_ROOT}/ste.md` for all text to the user.
      The question: "Where must the factory write the docs?"
      The answers: "docs/ folder (recommended)" first, then "GitHub wiki", then "Ask later".
 5. Call `mcp__factory__setup` with `apply: true`, plus `baseBranch` or `concurrency` if the user chose them. Tell the user what was created.
+   - Show each `standard` entry of the report with `ok: false` as a gap: its `key`, its `actual` value, and its `fix`. GitHub refused these settings. The user sets them by hand.
    - When the user typed `/factory:setup project`, pass `project: true` in steps 1 and 5.
    - When you asked about the board in step 4, pass the answer in step 5: `project: true` for "Yes", `project: false` for "No".
    - When you asked for the language in step 4, pass the answer as `language`, for example `language: "Deutsch"`. Pass `language: "English"` for "English (recommended)". With no answer, pass no `language`.
