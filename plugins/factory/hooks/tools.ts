@@ -5,6 +5,7 @@ import { cleanupJob, sweep } from '../lib/cleanup.ts'
 import { issueComment } from '../lib/comment.ts'
 import { configPath, loadConfig, migrate } from '../lib/config.ts'
 import { doctor } from '../lib/doctor.ts'
+import { replayPending } from '../lib/ghreplay.ts'
 import { runGate } from '../lib/gate.ts'
 import { gateJob } from '../lib/gatejob.ts'
 import { jobAdvance, jobCreate, jobSync } from '../lib/job.ts'
@@ -330,6 +331,8 @@ export type ToolOutcome = { result: string } | { isError: true; result: string }
 
 export async function invoke(def: ToolDef, ctx: Ctx, input: unknown): Promise<ToolOutcome> {
   try {
+    // Writes that a rate limit left pending go first, in their order. A failed replay never fails the tool.
+    await replayPending(ctx).catch(() => undefined)
     const out = await def.handler(ctx, input)
     // Text results (status) go out as they are, not as a quoted JSON string.
     const result = typeof out === 'string' ? out : JSON.stringify(out, null, 2)

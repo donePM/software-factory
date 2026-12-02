@@ -4,6 +4,7 @@ import type { Ctx } from './types.ts'
 export type LogEntry = {
   time: string
   op: string
+  id?: string
   issue?: number
   status?: 'pending' | 'done' | 'failed' | 'superseded' | 'dropped'
   code?: string
@@ -38,6 +39,22 @@ export async function writeLog(ctx: Ctx, entries: LogEntry[]): Promise<void> {
 
 export async function appendLog(ctx: Ctx, entry: LogEntry): Promise<void> {
   await writeLog(ctx, [...(await readLog(ctx)), entry])
+}
+
+// Sets the end status of the entry with this id. Only a pending entry keeps the argv and stdin for the replay.
+export async function markLog(ctx: Ctx, id: string, status: NonNullable<LogEntry['status']>, code?: string): Promise<void> {
+  const entries = await readLog(ctx)
+  const e = entries.find(x => x.id === id)
+  if (e === undefined) return
+  e.time = ctx.now().toISOString()
+  e.status = status
+  if (code === undefined) delete e.code
+  else e.code = code
+  if (status !== 'pending') {
+    delete e.argv
+    delete e.stdin
+  }
+  await writeLog(ctx, entries)
 }
 
 // The time of the last matching entry in ms, or NaN when there is none.

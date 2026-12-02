@@ -26,7 +26,8 @@ test('must names a GitHub rate limit and tells the operator to wait', async () =
     expect(err.code).toBe('rate-limited')
     expect(err.message).toContain(stderr)
     expect(err.fix).toContain('Wait')
-    expect(ctx.calls).toHaveLength(1)
+    // Only a secondary rate limit gets the retries.
+    expect(ctx.calls).toHaveLength(stderr.includes('secondary') ? 3 : 1)
   }
   const git = fakeCtx({ replies: [{ argv: ['git'], result: { exitCode: 1, stderr: 'rate limit' } }] })
   expect((await must(git, ['git', 'push']).catch(e => e)).code).toBe('command-failed')

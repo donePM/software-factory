@@ -6,6 +6,7 @@ import { addToBacklog, boardDrift, connectProject, FACTORY_OPTIONS, optionFor, w
 import type { Tracker } from '../lib/tracker.ts'
 import type { State, Ticket } from '../lib/types.ts'
 import { boardCalls, boardReplies, edit, itemList, ON, onBoard, optionId } from './support/board.ts'
+import { logPath } from '../lib/ghlog.ts'
 import { fakeCtx } from './support/host.ts'
 
 test('optionFor maps each state to one Factory option', () => {
@@ -49,12 +50,12 @@ test('the first board write saves the board ids in job.md', async () => {
   await save()
   expect((await readJob(ctx, 7)).board).toEqual(IDS)
   expect(warnings).toEqual([])
-  // No job.md: the ids are not saved, and save writes no file.
+  // No job.md: the ids are not saved, and save writes no file. The board write goes to the GitHub log only.
   const none = fakeCtx({ replies: boardReplies })
   const b = onBoard(none, fake(false, 'intake'))
   await b.tracker.setState(7, 'spec')
   await b.save()
-  expect(Object.keys(none.files)).toEqual([])
+  expect(Object.keys(none.files).filter(p => p !== logPath('/repo'))).toEqual([])
 })
 
 test('a transition that keeps the board column makes no board call', async () => {

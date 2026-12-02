@@ -4,6 +4,7 @@ import { labelSet } from '../lib/labels.ts'
 import { FactoryError } from '../lib/exec.ts'
 import { setup } from '../lib/setup.ts'
 import { invoke, TOOLS } from '../hooks/tools.ts'
+import { logPath } from '../lib/ghlog.ts'
 import { fakeCtx, type Reply } from './support/host.ts'
 
 const repoJson = JSON.stringify({
@@ -66,11 +67,13 @@ test('setup honors an explicit base branch', async () => {
 test('setup is idempotent', async () => {
   const ctx = fakeCtx({ replies: replies() })
   await setup(ctx, { apply: true })
-  const before = { ...ctx.files }
+  // The GitHub log grows with each write. The other files stay the same.
+  const { [logPath('/repo')]: _log, ...before } = ctx.files
   const r = await setup(ctx, { apply: true })
   expect(r.created).toBe(false)
   expect(r.migrated).toEqual([])
-  expect(ctx.files).toEqual(before)
+  const { [logPath('/repo')]: _after, ...after } = ctx.files
+  expect(after).toEqual(before)
 })
 
 test('setup migrates an old config first', async () => {
