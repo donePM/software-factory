@@ -562,3 +562,46 @@ test('setup plans tests.yml with the gate steps of the detected stacks', async (
   expect(yml).toContain('claude plugin validate .')
   expect(yml).toContain('npm install -g @anthropic-ai/claude-code')
 })
+
+const phpRepo = (search = ''): Reply[] => [
+  { argv: ['git', '-C', '/repo', 'ls-files'], result: { stdout: 'composer.json\n' } },
+  { argv: ['php', '--version'], result: { stdout: 'PHP 8.4.0 (cli)' } },
+  { argv: ['composer', '--version'], result: { stdout: 'Composer version 2.8.0' } },
+  { argv: ['gh', 'api', 'repos/actions/checkout/releases/latest'], result: { stdout: '{"tag_name":"v9.0.0"}' } },
+  { argv: ['gh', 'api', 'repos/actions/checkout/commits/v9.0.0'], result: { stdout: `{"sha":"${'c'.repeat(40)}"}` } },
+  { argv: ['gh', 'api', '-X', 'GET', 'search/issues'], result: { stdout: search } },
+  { argv: ['gh', 'api', '-X', 'POST', 'repos/a/b/issues'], result: { stdout: '42' } },
+  ...replies(),
+]
+const issuePosts = (calls: string[][]) => calls.filter(c => c[3] === 'POST' && c[4] === 'repos/a/b/issues')
+
+test('apply opens the introduce-static-analysis ticket for an existing project without analysis', async () => {
+  const ctx = fakeCtx({ replies: phpRepo(), files: { '/repo/composer.json': '{}' } })
+  const r = await setup(ctx, { apply: true, license: 'none' })
+  expect(r.analysis).toEqual({ missing: ['php in .'], number: 42, created: true })
+  expect(issuePosts(ctx.calls).length).toBe(1)
+  expect(r.next.some(l => l.includes('#42'))).toBe(true)
+})
+
+test('a second setup does not open a second ticket', async () => {
+  const hit = JSON.stringify({ number: 42, title: 'chore: introduce static analysis', labels: [] })
+  const ctx = fakeCtx({ replies: phpRepo(hit), files: { '/repo/composer.json': '{}' } })
+  const r = await setup(ctx, { apply: true, license: 'none' })
+  expect(r.analysis).toEqual({ missing: ['php in .'], number: 42, created: false })
+  expect(issuePosts(ctx.calls).length).toBe(0)
+})
+
+test('preview lists the missing analysis and opens no ticket', async () => {
+  const ctx = fakeCtx({ replies: phpRepo(), files: { '/repo/composer.json': '{}' } })
+  const r = await setup(ctx, { apply: false, license: 'none' })
+  expect(r.analysis).toEqual({ missing: ['php in .'] })
+  expect(ctx.calls.some(c => c[4] === 'search/issues')).toBe(false)
+  expect(issuePosts(ctx.calls).length).toBe(0)
+})
+
+test('a project with its analysis config gets no ticket', async () => {
+  const ctx = fakeCtx({ replies: phpRepo(), files: { '/repo/composer.json': '{}', '/repo/phpstan.neon': '' } })
+  const r = await setup(ctx, { apply: true, license: 'none' })
+  expect(r.analysis).toBeUndefined()
+  expect(issuePosts(ctx.calls).length).toBe(0)
+})

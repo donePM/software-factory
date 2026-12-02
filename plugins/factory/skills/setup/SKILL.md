@@ -26,6 +26,7 @@ When the user typed `/factory:setup bot`, do only these steps:
    - Each `standard` entry with `ok: false`. These are repo settings that differ from the factory standard.
    - `enableWiki: true` as a repo change: setup turns on the GitHub wiki of the repo.
    - Each entry of `files`: a missing project file that setup will create. Show its `path` and its `content` as a diff of a new file (each line with `+`). Setup never changes a file that exists.
+   - Each entry of `analysis.missing`: a stack without strict static analysis. Setup opens one ticket `chore: introduce static analysis` for them.
 4. Ask with `AskUserQuestion`. Put the recommended answer first and add "(recommended)" to it. Ask whether to apply the setup. Ask about concurrency only if the user wants to change it. The default is 4.
    - When the preview has `askProject: true` and the user did not type `/factory:setup project`, also ask about the board.
      The question: "Show the factory tickets on a Kanban board in GitHub Projects? The board needs the `project` token scope. This scope gives write access to all your GitHub projects, not only this one."
@@ -49,6 +50,7 @@ When the user typed `/factory:setup bot`, do only these steps:
    - When you asked for the license in step 4, pass `license: "mit"` for "MIT", `license: "none"` for "No license", or the typed key. With no answer, pass no `license`.
    - On a `license` error, show its `fix` and ask for the license again.
    - Show each entry of `files` with `created: true` as a new file.
+   - When the report has `analysis`, show the issue `#<number>` that introduces the static analysis. With `created: false`, the issue existed before and setup opened no second one.
    - When the report has `enableWiki: true`, tell the user that setup turned on the GitHub wiki of the repo.
    - When the report has `wiki` with `ok: false`, show its `detail` and its `fix`. The user must do these steps in the browser. Then they run `/factory:setup` again. The setup stays valid.
    - When the report has `project`, show its `url`, the count in `added`, each step of `viewSteps`, and each entry of `warnings`.
