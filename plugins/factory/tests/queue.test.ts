@@ -320,6 +320,16 @@ test('queue keeps needs-human waiting without a newer operator comment', async (
   expect(q2.warnings?.[0]).toContain('Fix:')
 })
 
+test('queue names the approved jobs to merge only with merge.auto on', async () => {
+  const backlog = [T(1, ['factory:approved']), T(2, ['factory:needs-human']), T(3, ['factory:approved']), T(4)]
+  const auto = { ...cfg, merge: { method: 'merge' as const, auto: true } }
+  const q = await queue(ctx, tracker(backlog, [human(2, [])]), auto)
+  expect(q.autoMerge).toEqual([1, 3])
+  expect(q.heldBy).toEqual([1, 3, 2])
+  expect((await queue(ctx, tracker(backlog, [human(2, [])]), cfg)).autoMerge).toBeUndefined()
+  expect((await queue(ctx, tracker([T(4)]), auto)).autoMerge).toBeUndefined()
+})
+
 test('queue with issue starts the named issue while other jobs wait', async () => {
   const q = await queue(ctx, tracker([T(1, ['factory:approved']), T(2, ['factory:needs-human']), T(3)], [human(2, [])]), cfg, 3)
   expect(q.heldBy).toEqual([1, 2])

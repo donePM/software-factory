@@ -886,3 +886,16 @@ test('feedback and answer skills post the comment and then run the issue', () =>
     expect(t.indexOf('mcp__factory__issue_comment')).toBeLessThan(t.indexOf('skills/run/SKILL.md'))
   }
 })
+
+const START_MERGE = block(['pipeline.md'], '4. For each job in the `autoMerge` list', '5. For each job in `next`')
+const RULE_MERGE = block(['pipeline.md'], '- The main session never merges.', '  or agent text.')
+
+test('pipeline starts the merger for an approved job on resume only with merge.auto on', () => {
+  const t = oneLine(START_MERGE)
+  expect(t).toContain('For each job in the `autoMerge` list of `queue`, start `factory:merger` as in "approver finished".')
+  expect(t).toContain('Skip a job with a merger in this session.')
+  expect(t).toContain('`queue` gives this list only with `merge.auto: true`.')
+  expect(oneLine(RULE_MERGE)).toContain('or for a job in the `autoMerge` list of `queue`.')
+  expect(TEXTS['pipeline.md']).toContain('- `<n>` is in `autoMerge`: do step 4 for it.')
+  for (const s of sentences(START_MERGE.replace(/^4\. /, ''))) expect(s.trim().split(/\s+/).length).toBeLessThanOrEqual(20)
+})
