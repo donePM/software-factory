@@ -83,6 +83,7 @@ See [Developing the factory with the factory](#developing-the-factory-with-the-f
 | Command | |
 |---|---|
 | `/factory:setup` | Checks the tools, writes the config and the labels, runs a first gate check |
+| `/factory:config [group]` | Guides you through the settings of `.factory/config.json`, group by group, with at most 4 questions in each round. A group, for example `docs`, limits it to that group. Writes only after you confirm the diff |
 | `/factory:add <todos> [--park]` | Turns free text into issues, one per piece of work, after you confirm. `--park` leaves off the `factory` label |
 | `/factory:plan <idea> [--park]` | Plans a product idea in slices and shows the plan. Answer "change" to give feedback, or "start" to create one issue for each slice without a possible duplicate. `--park` creates the issues without the `factory` label |
 | `/factory:audit [part]` | Audits the repo, or the folder `part`, and shows the numbered findings. Pick findings, for example "2 and 5" or "all must fix". Each picked finding without a duplicate becomes one issue |
@@ -175,7 +176,7 @@ comments from the issue author and from you reach them.
 
 `language` in `.factory/config.json` sets the language of the issues that `/factory:add` writes. The default is English.
 `docs.target` sets where the factory writes the docs: `docs` (the `docs/` folder) or `wiki` (the GitHub wiki). `/factory:setup` asks for it until you choose one. Only the `wiki` target writes docs now.
-The tool `config_describe` lists each key of the config with its description, default, and current value. The tool `config_set` checks one new value against the schema, writes it, and returns the diff. When `project.enabled` turns on, `config_set` connects the board and adds each open ticket. When it turns off, the board stays and `config_set` gives a hint.
+The tool `config_describe` lists each key of the config with its description, default, and current value. The tool `config_set` checks one new value against the schema, writes it, and returns the diff. When `project.enabled` turns on, `config_set` connects the board and adds each open ticket. When it turns off, the board stays and `config_set` gives a hint. `/factory:config` uses these tools to guide you through the settings.
 
 ## Kanban board (optional)
 
@@ -237,7 +238,7 @@ This loads the branch code in that process only.
 plugins/factory/
   .claude-plugin/plugin.json
   pipeline.md                # the main session's event loop, read by /factory:run
-  skills/{setup,add,run,status,approve,merge}/SKILL.md
+  skills/{setup,config,add,plan,audit,run,feedback,answer,status,approve,merge,reject}/SKILL.md
   agents/*.md                # intake, spec-writer, builder, 4 reviewers, approver, gate-runner, merger, documenter, planner, auditor
   hooks/tools.ts             # registers the mcp__factory__* tools
   lib/                       # tool logic, stacks, config migrations

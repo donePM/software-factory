@@ -99,7 +99,7 @@ This loads the branch code in that process only.
   links and the `docs.md` text, and sets `done`.
   Models and tools are set in their frontmatter; reviewer models come from
   `## Route` in `job.md`.
-- Skills (`/factory:setup|add|plan|audit|run|feedback|answer|status|approve|merge|reject`) are thin entry points.
+- Skills (`/factory:setup|config|add|plan|audit|run|feedback|answer|status|approve|merge|reject`) are thin entry points.
   Each passes `${CLAUDE_PLUGIN_ROOT}`.
 - Local working copy: `.factory/jobs/<n>/` (`job.md`, `issue.md`, `intake.md`, `running.md`,
   `spec.md`, `round-N/`, `decision.md`, `docs.md`) and `.factory/worktrees/<n>/`. Both are
