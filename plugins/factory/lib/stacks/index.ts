@@ -2,6 +2,7 @@ import type { StackRef } from '../config.ts'
 import { FactoryError } from '../exec.ts'
 import type { Ctx } from '../types.ts'
 import { claudePlugin } from './claude-plugin.ts'
+import { dotnet } from './dotnet.ts'
 import { go } from './go.ts'
 import { node } from './node.ts'
 import { php } from './php.ts'
@@ -10,7 +11,7 @@ import { rust } from './rust.ts'
 import { swift } from './swift.ts'
 import type { Detection, ReadFile, Stack, Step, StepName } from './types.ts'
 
-export const STACKS: Stack[] = [claudePlugin, node, php, go, rust, python, swift]
+export const STACKS: Stack[] = [claudePlugin, node, php, go, rust, python, swift, dotnet]
 
 const STEP_ORDER: StepName[] = ['install', 'format', 'lint', 'typecheck', 'build', 'test', 'audit', 'start']
 
