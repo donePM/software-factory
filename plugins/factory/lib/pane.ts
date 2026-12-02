@@ -44,12 +44,15 @@ export function paneRows(s: Snapshot | null, hasConfig: boolean): PaneRow[] {
     key: `job-${j.number}`,
     text: [`#${j.number} ${j.title}`, j.round === null ? j.state : `${j.state} R${j.round}`, j.reviewsDone.map(r => `${r} ✓`).join(' ')].filter(p => p !== '').join('  '),
   }))
+  const done = s.done ?? []
+  const doneRows: PaneRow[] = done.length === 0 ? [] : [{ key: 'done', text: `Done (today ${done.length})`, bold: true }, ...done.map(j => ({ key: `done-${j.number}`, text: `#${j.number} ${j.title}` }))]
   const next: PaneRow[] = jobs.length > 0 ? [] : s.ready > 0 ? [copyRow('/factory:run')] : [{ key: 'idle', text: 'Nothing to do.' }, copyRow('/factory:add <text>', '/factory:add ')]
   return [
     header,
     { key: 'ready', text: `Ready: ${s.ready}` },
     { key: 'running', text: 'Running', bold: true },
     ...(jobs.length === 0 ? [{ key: 'running-none', text: 'No running jobs' }] : jobs),
+    ...doneRows,
     ...next,
   ]
 }

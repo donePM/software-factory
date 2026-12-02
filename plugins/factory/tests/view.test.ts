@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 import { invoke, makeCtx, SNAPSHOT_TOOLS, TOOLS, type ToolDef } from '../hooks/tools.ts'
 import type { Queue } from '../lib/queue.ts'
-import { commandOf } from '../lib/status.ts'
+import { commandOf, startOfDay } from '../lib/status.ts'
 import { buildSnapshot, statusLine, type Snapshot } from '../lib/view.ts'
 import { backlogReplies, files, OPEN, raw } from './support/backlog.ts'
 import { fakeCtx, fakeHost, type Reply } from './support/host.ts'
@@ -23,6 +23,7 @@ test('buildSnapshot holds repo, slots, running, waiting, ready and time', () => 
     causes: { 43: { reason: 'gate failed', merge: false } },
     drift: [],
     closed: [],
+    done: [{ number: 40, title: 'Add JSON' }],
   }
   const jobs = { 3: { round: 2, reviewsDone: ['code' as const] }, 4: { round: null, reviewsDone: [] } }
   const snap = buildSnapshot('o/r', { concurrency: 3, merge: { auto: false } }, data, jobs, new Date('2026-02-03T04:05:06Z'))
@@ -41,7 +42,13 @@ test('buildSnapshot holds repo, slots, running, waiting, ready and time', () => 
       { number: 44, title: 'Add XML', state: 'needs-info', next: 'needs info: author answers in the issue', link: 'https://github.com/o/r/issues/44', command: null },
       { number: 5, title: 'Fix it', state: 'conflict', next: 'conflict: remove all status labels but one. Then run /factory:run 5', link: 'https://github.com/o/r/issues/5', command: '/factory:run 5' },
     ],
+    done: [{ number: 40, title: 'Add JSON' }],
   })
+})
+
+test('startOfDay gives local midnight of the same day', () => {
+  const now = new Date(2026, 1, 3, 17, 30)
+  expect(startOfDay(now).getTime()).toBe(new Date(2026, 1, 3).getTime())
 })
 
 test('commandOf gives the command of each waiting state', () => {
@@ -61,6 +68,7 @@ const EXPECTED_SNAPSHOT = {
   ready: 1,
   running: [{ number: 3, title: 't3', state: 'build', round: 2, reviewsDone: ['code'] }],
   waiting: [{ number: 42, title: 't42', state: 'approved', next: 'approved: /factory:merge 42', link: 'https://github.com/o/r/pull/50', command: '/factory:merge 42' }],
+  done: [{ number: 40, title: 't40' }],
 }
 
 test('each listed tool writes status.json', async () => {

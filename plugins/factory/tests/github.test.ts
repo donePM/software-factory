@@ -80,6 +80,15 @@ test('backlog also reads closed issues in the needs-human state', async () => {
   expect(ctx.calls).toEqual([BACKLOG_ARGV, DOCS_ARGV, HUMAN_ARGV])
 })
 
+test('doneSince reads closed done issues and keeps those closed at or after since', async () => {
+  const since = new Date('2026-01-02T00:00:00Z')
+  const argv = ['gh', 'api', 'repos/a/b/issues?labels=factory,factory:done&state=closed&since=2026-01-02T00:00:00.000Z&per_page=100', '--paginate', '--jq', '.[]']
+  const done = (n: number, at: string, o: Record<string, unknown> = {}) => issueJson(['factory', 'factory:done'], n, { state: 'closed', closed_at: at, ...o })
+  const ctx = spyCtx([{ argv: argv.slice(0, 3), result: { stdout: [done(7, '2026-01-02T09:00:00Z'), done(6, '2026-01-01T23:00:00Z'), done(8, '2026-01-02T10:00:00Z', { pull_request: { url: 'x' } })].join('\n') } }])
+  expect(await githubTracker(ctx, 'a/b').doneSince(since)).toEqual([{ number: 7, title: 'T' }])
+  expect(ctx.calls).toEqual([argv])
+})
+
 test('backlog reads the Priority field value', async () => {
   const fields = [
     { number: 5, issue_field_values: [{ issue_field_id: 29998494, data_type: 'single_select', value: 'High', single_select_option: { name: 'High' } }] },

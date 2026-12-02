@@ -15,6 +15,8 @@ export type Snapshot = {
   ready: number
   running: ({ number: number; title: string; state: string } & JobRound)[]
   waiting: { number: number; title: string; state: string; next: string; link: string; command: string | null }[]
+  // An old status.json lacks done.
+  done?: { number: number; title: string }[]
 }
 
 export function statusLine(s: Snapshot): string | undefined {
@@ -49,6 +51,7 @@ export function buildSnapshot(repo: string, cfg: { concurrency: number; merge: {
     ready: d.q.ready.length,
     running: d.q.running.map(r => ({ number: r.number, title: d.titles[r.number] ?? '', state: r.state, ...(jobs[r.number] ?? { round: null, reviewsDone: [] }) })),
     waiting: [...d.q.waiting.map(w => row(w.number, w.state)), ...d.q.conflicts.map(n => row(n, 'conflict'))],
+    done: d.done ?? [],
   }
 }
 

@@ -16,7 +16,7 @@ export function repoFromUrl(url: string): string {
 type RawFields = { issue_field_values?: { value?: unknown; single_select_option?: { name?: string } | null }[] | null }
 type RawIssue = RawFields & {
   number: number; title: string; body: string | null; labels: { name: string }[]; user: { login: string }
-  created_at: string; html_url: string; state: string; pull_request?: unknown; assignees?: { login: string }[] | null; state_reason?: string | null
+  created_at: string; html_url: string; state: string; pull_request?: unknown; assignees?: { login: string }[] | null; state_reason?: string | null; closed_at?: string | null
 }
 type RawComment = { id: number; user: { login: string }; body: string; created_at: string; updated_at: string }
 type RawPr = {
@@ -116,6 +116,13 @@ export function githubTracker(ctx: Ctx, repo: string): Tracker {
         ...await list('labels=factory,factory:needs-human&state=closed'),
       ]
       return rows.map(r => toTicket(r, [])).filter(r => r.kind === 'issue')
+    },
+    async doneSince(since) {
+      // since filters on the update time: the close time decides.
+      const rows = parseLines<RawIssue>(await gh(['api', `repos/${repo}/issues?labels=factory,factory:done&state=closed&since=${since.toISOString()}&per_page=100`, '--paginate', '--jq', '.[]']))
+      return rows
+        .filter(r => toTicket(r, []).kind === 'issue' && typeof r.closed_at === 'string' && Date.parse(r.closed_at) >= since.getTime())
+        .map(r => ({ number: r.number, title: r.title }))
     },
     async get(n) {
       const raw = await issue(n)

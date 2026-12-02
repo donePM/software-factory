@@ -69,6 +69,24 @@ test('the pane draws the snapshot on terminal and desktop', async ($, on) => {
   }
 })
 
+test('the pane lists the jobs done today below the running jobs', async ($, on) => {
+  const host = fakeHost(on, { files: { ...CONFIG, [STATUS]: JSON.stringify({ ...SNAP, done: [{ number: 40, title: 'Add JSON' }, { number: 41, title: 'Add YAML' }] }) } })
+  for (const surface of SURFACES) {
+    const ui = await mount($, surface)
+    expect(await textOf(ui, 'done')).toBe('Done (today 2)')
+    expect(await textOf(ui, 'done-40')).toBe('#40 Add JSON')
+    expect(await textOf(ui, 'done-41')).toBe('#41 Add YAML')
+    await ui.unmount()
+  }
+  // No done job today, or an old snapshot without done: the section is hidden.
+  for (const snap of [{ ...SNAP, done: [] }, SNAP]) {
+    host.files[STATUS] = JSON.stringify(snap)
+    const ui = await mount($, 'terminal')
+    expect(await ui.find({ key: 'done' })).toBeUndefined()
+    await ui.unmount()
+  }
+})
+
 test('the pane says how to write a snapshot when status.json is missing', async ($, on) => {
   const host = fakeHost(on, { files: CONFIG })
   for (const text of [undefined, '{not json']) {

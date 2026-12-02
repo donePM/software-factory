@@ -21,6 +21,8 @@ export interface Tracker {
   createIssue(title: string, body: string, labels: string[]): Promise<number>
   // Sets the issue field "Priority" to the option name.
   setPriority(n: number, name: string): Promise<void>
+  // The issues in the done state that closed at or after since.
+  doneSince(since: Date): Promise<{ number: number; title: string }[]>
   searchIssues(query: string): Promise<{ number: number; title: string; labels: string[] }[]>
   findPr(branch: string): Promise<PrState | null>
   // The merged PRs among the last closed ones. The newest first.

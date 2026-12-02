@@ -80,6 +80,9 @@ export function statusText(repo: string, q: Queue, prs: Record<number, number>, 
   return lines.join('\n')
 }
 
+// Local midnight: today is the day of the operator.
+export const startOfDay = (now: Date): Date => new Date(now.getFullYear(), now.getMonth(), now.getDate())
+
 export type StatusData = {
   q: Queue
   prs: Record<number, number>
@@ -87,6 +90,8 @@ export type StatusData = {
   causes: Record<number, Cause>
   drift: string[]
   closed: number[]
+  // The jobs that went to done today. A failed read leaves it empty.
+  done?: { number: number; title: string }[]
 }
 
 // One gh call per waiting ticket that can have a PR, and one more per needs-human ticket for its cause.
@@ -119,7 +124,10 @@ export async function statusData(ctx: Ctx, base: Tracker, cfg: Config): Promise<
     const cause = ticket === null ? undefined : causeOf(ticket.comments, await tr.login())
     if (cause !== undefined) causes[w.number] = cause
   }
-  return { q, prs, titles, causes, drift: await boardDrift(ctx, tr, cfg, tickets, read), closed: tickets.filter(t => t.state === 'closed').map(t => t.number) }
+  // shortcut: the close time stands for the move to done; with the wiki target, done comes after the docs step. Upgrade when a late docs step shows up a day off.
+  // A fake tracker can lack doneSince: the then turns the TypeError into a failed read.
+  const done = await Promise.resolve().then(() => tr.doneSince(startOfDay(ctx.now()))).catch(() => [])
+  return { q, prs, titles, causes, drift: await boardDrift(ctx, tr, cfg, tickets, read), closed: tickets.filter(t => t.state === 'closed').map(t => t.number), done }
 }
 
 export const renderStatus = (repo: string, cfg: Config, d: StatusData): string =>
