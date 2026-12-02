@@ -9,8 +9,10 @@ export type Detection = {
   versions: Record<string, string>
   tools: string[]
   after?: string[]
-  // The package a server starts with (go: './cmd/api'). Absent when a stack has none.
+  // The package a server starts with (go: './cmd/api'), or the Xcode container of an app (swift: 'App.xcworkspace'). Absent when a stack has none.
   entry?: string
+  // The Xcode scheme an app builds and tests (swift). Absent for other stacks.
+  scheme?: string
 }
 
 export type Step = {
@@ -31,5 +33,7 @@ export interface Stack {
   id: string
   detect(ctx: Ctx, repo: string, files: string[]): Promise<Detection[]>
   requires(d: Detection): ToolReq[]
+  // Why the detection cannot run on this machine (swift app without full Xcode), or null. The gate skips its steps, not red.
+  runnable?(ctx: Ctx, d: Detection): Promise<string | null>
   steps(ctx: Ctx, read: ReadFile, d: Detection): Promise<Step[]>
 }

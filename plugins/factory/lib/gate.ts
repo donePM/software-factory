@@ -224,11 +224,23 @@ export async function runGate(ctx: Ctx, input: GateInput): Promise<GateResult> {
   const stale = await staleTexts(ctx, wt, ds)
   const unpinned = await unpinnedActions(ctx, wt)
 
+  // A detection this machine cannot run (swift app without full Xcode) skips its steps: not runnable here, not red.
+  const blocked: { d: Detection; reason: string }[] = []
+  for (const d of ds) {
+    const reason = (await STACKS.find(x => x.id === d.stack)?.runnable?.(ctx, d)) ?? null
+    if (reason !== null) blocked.push({ d, reason })
+  }
+
   const steps: StepResult[] = []
   const outputs: string[] = []
   const engine: string[] = []
   const host: string[] = []
   for (const s of planned) {
+    const skip = blocked.find(b => b.d.stack === s.stack && (b.d.path === '.' ? wt : `${wt}/${b.d.path}`) === s.cwd)
+    if (skip !== undefined) {
+      steps.push({ ...s, exitCode: 0, ms: 0, skipped: skip.reason })
+      continue
+    }
     const t0 = ctx.now().getTime()
     const opts = { cwd: s.cwd, timeoutMs: STEP_TIMEOUT_MS }
     const r = await ctx.run(s.argv, s.name === 'start' && input.port !== undefined ? { ...opts, env: { PORT: String(input.port) } } : opts)
@@ -274,12 +286,17 @@ export async function runGate(ctx: Ctx, input: GateInput): Promise<GateResult> {
   const verdict = red.length + stale.length + unpinned.length + commits.length + prot.length + dirty.length + changedScripts.length + missingStacks.length + limit.length > 0 || steps.length === 0 || titleProblem !== null || noStacks ? 'FAIL' : 'PASS'
 
   const lines: string[] = [`VERDICT: ${verdict}`, '', '## Summary', '']
-  lines.push(`${steps.length - red.length} of ${steps.length} steps passed. Round: ${input.round}.`, '')
+  const skipped = steps.filter(s => s.skipped !== undefined).length
+  lines.push(`${steps.length - red.length - skipped} of ${steps.length} steps passed${skipped > 0 ? `, ${skipped} skipped` : ''}. Round: ${input.round}.`, '')
   lines.push('| Step | Stack | Command | Exit | Duration |', '| --- | --- | --- | --- | --- |')
-  for (const s of steps) lines.push(`| ${s.name} | ${s.stack} | \`${cell(s.name === 'check' ? (s.argv[2] ?? '') : s.argv.join(' '))}\` | ${s.exitCode} | ${s.ms} ms |`)
+  for (const s of steps) {
+    const exit = s.skipped === undefined ? `${s.exitCode} | ${s.ms} ms` : 'skipped | -'
+    lines.push(`| ${s.name} | ${s.stack} | \`${cell(s.name === 'check' ? (s.argv[2] ?? '') : s.argv.join(' '))}\` | ${exit} |`)
+  }
   if (engine.length > 0) lines.push('', ...engine)
   for (const s of red) if (s.exitCode === 127 && s.name !== 'check') lines.push('', `Missing tool for ${s.name}: ${fixFor(s, ds, wt)}`)
   if (host.length > 0) lines.push('', '## Host problem', ...host.map(h => `- ${h}`))
+  if (blocked.length > 0) lines.push('', '## Not runnable here', ...blocked.map(b => `- ${b.d.stack} ${b.d.path}: ${b.reason}`))
   if (stale.length > 0) lines.push('', '## Generated files', ...stale.map(s => `- ${s}`))
   if (unpinned.length > 0) lines.push('', '## Unpinned actions', ...unpinned.map(u => `- ${u}`))
   if (commits.length > 0) {
