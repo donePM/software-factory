@@ -45,6 +45,15 @@ export function fakeCtx(opts: Opts = {}): Ctx & { calls: string[][]; files: Reco
       write: async (p, text) => {
         files[p] = text
       },
+      append: async (p, text) => {
+        files[p] = (files[p] ?? '') + text
+      },
+      rename: async (from, to) => {
+        const t = files[from]
+        if (t === undefined) throw new Error(`ENOENT ${from}`)
+        files[to] = t
+        delete files[from]
+      },
       exists: async p => p in files,
       list: async p => listDir(files, p),
     },
@@ -62,7 +71,14 @@ export function fakeHost(on: On, opts: Opts = {}): { calls: string[][]; files: R
   })
   on('session.root', async () => ({ value: ctx.root }))
   on('session.start', async ($, e) => ({ cwd: e.cwd }))
-  on('process.run', async ($, e) => ({ value: await ctx.run(e.argv) }) as never)
+  // makeCtx appends and renames through sh, as $.fs has neither: the fake runs both on its files.
+  on('process.run', async ($, e) => {
+    const [cmd, , script, , a, b] = e.argv
+    if (cmd === 'sh' && script?.includes('cat >>') && a !== undefined) await ctx.fs.append(a, e.init?.stdin ?? '')
+    else if (cmd === 'sh' && script?.startsWith('mv -f') && a !== undefined && b !== undefined) await ctx.fs.rename(a, b)
+    else return { value: await ctx.run(e.argv) } as never
+    return { value: { exitCode: 0, stdout: '', stderr: '' } } as never
+  })
   on('fs.read', async ($, e) => ctx.fs.read(e.path).then(value => ({ value }), () => ({ deny: `ENOENT ${e.path}` })))
   on('fs.write', async ($, e) => {
     await ctx.fs.write(e.path, e.text)

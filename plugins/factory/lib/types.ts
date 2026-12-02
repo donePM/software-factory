@@ -13,6 +13,10 @@ export type Run = (argv: readonly string[], opts?: RunOpts) => Promise<RunResult
 export type Fs = {
   read(p: string): Promise<string>
   write(p: string, text: string): Promise<void>
+  // One write call that adds the text at the end of the file (O_APPEND). It creates the file and its folders.
+  append(p: string, text: string): Promise<void>
+  // Replaces `to` with `from` in one step.
+  rename(from: string, to: string): Promise<void>
   exists(p: string): Promise<boolean>
   list(p: string): Promise<string[]>
 }

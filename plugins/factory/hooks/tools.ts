@@ -293,6 +293,16 @@ const MAX_TIMEOUT_MS = 600000
 // any: serve passes its untyped $ on. makeCtx uses only session.root, process.run, clock.sleep, fs and ui.
 export async function makeCtx($: any): Promise<Ctx> {
   const root: string = await $.session.root()
+  const run: Ctx['run'] = (argv, opts) =>
+    $.process.run(argv, {
+      ...opts,
+      timeoutMs: Math.min(opts?.timeoutMs ?? DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS),
+    })
+  // $.fs has no append and no rename: the shell does both.
+  const sh = async (script: string, args: string[], stdin?: string): Promise<void> => {
+    const r = await run(['sh', '-c', script, 'sh', ...args], stdin === undefined ? undefined : { stdin })
+    if (r.exitCode !== 0) throw new Error(r.stderr.trim())
+  }
   return {
     root,
     now: () => new Date(),
@@ -307,17 +317,16 @@ export async function makeCtx($: any): Promise<Ctx> {
         await $.ui.notify(text)
       } catch {}
     },
-    run: (argv, opts) =>
-      $.process.run(argv, {
-        ...opts,
-        timeoutMs: Math.min(opts?.timeoutMs ?? DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS),
-      }),
+    run,
     fs: {
       read: p => $.fs.read(p),
       write: async (p, text) => {
         await $.fs.write(p, text)
         if (p === statusPath(root)) $.ui.invalidate('ui.render')
       },
+      // shortcut: cat writes stdin in one call only up to its buffer size (64 KiB and more); upgrade when $.fs gets an append.
+      append: (p, text) => sh('mkdir -p "$(dirname "$1")" && cat >> "$1"', [p], text),
+      rename: (from, to) => sh('mv -f "$1" "$2"', [from, to]),
       exists: p => $.fs.exists(p),
       list: async p => (await $.fs.list(p)).map((e: { name: string }) => e.name),
     },

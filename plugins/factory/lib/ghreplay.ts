@@ -1,5 +1,5 @@
 import { must, resend } from './exec.ts'
-import { type LogEntry, markLog, readLog } from './ghlog.ts'
+import { compactLog, type LogEntry, markLog, readLog } from './ghlog.ts'
 import type { Ctx } from './types.ts'
 
 // shortcut: a pending write older than one day is dropped, upgrade when a factory pauses longer and still needs its writes.
@@ -35,6 +35,7 @@ async function hasComment(ctx: Ctx, path: string, stdin: string | undefined): Pr
 // Sends the pending writes of the log in their order, before the tool call does its own work.
 // A rate limit stops the replay: the rest stays pending for the next tool call.
 export async function replayPending(ctx: Ctx): Promise<void> {
+  await compactLog(ctx).catch(() => undefined)
   const entries = await readLog(ctx)
   const now = ctx.now().getTime()
   for (const [i, e] of entries.entries()) {
