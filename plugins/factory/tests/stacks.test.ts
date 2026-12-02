@@ -7,6 +7,7 @@ import { detectAll, resolveSteps } from '../lib/stacks/index.ts'
 import type { Detection } from '../lib/stacks/types.ts'
 import { pluginBasic } from './fixtures/claude-plugin-basic.ts'
 import { pluginMarket } from './fixtures/claude-plugin-market.ts'
+import { justfile, miseToml, taskfile } from './fixtures/task-runners.ts'
 import { fakeCtx, type Reply } from './support/host.ts'
 
 const LS = ['git', '-C', '/repo', 'ls-files', '--cached', '--others', '--exclude-standard']
@@ -109,7 +110,7 @@ test('equal commands run once', async () => {
   expect(steps.map(s => s.argv)).toEqual([['claude', 'plugin', 'validate', '.']])
 })
 
-test('steps read the Makefile through the given reader', async () => {
+test('steps read the runner files through the given reader', async () => {
   const ctx = fakeCtx({ files: { '/repo/Makefile': 'lint:\n' } })
   const asked: string[] = []
   const read = async (rel: string) => {
@@ -117,9 +118,57 @@ test('steps read the Makefile through the given reader', async () => {
     return rel === 'Makefile' ? 'test:\n' : null
   }
   const steps = await resolveSteps(ctx, '/repo', read, [], [det('.', 'plugin', ['claude', 'tests'])])
-  expect(asked).toEqual(['Makefile'])
+  expect(asked).toEqual(['Makefile', 'justfile', 'Taskfile.yml', 'mise.toml'])
   expect(steps.find(s => s.name === 'test')!.argv).toEqual(['make', '-f', 'Makefile', 'test'])
   expect(steps.find(s => s.name === 'lint')!.argv[0]).toBe('claude')
+})
+
+const reader = (files: Record<string, string>) => async (rel: string): Promise<string | null> => files[rel] ?? null
+const runnerSteps = async (files: Record<string, string>) => {
+  const steps = await resolveSteps(fakeCtx(), '/repo', reader(files), [], [det('.')])
+  return Object.fromEntries(steps.map(s => [s.name, [s.argv, s.source]]))
+}
+
+test('a justfile recipe gives a runner step', async () => {
+  const s = await runnerSteps(justfile)
+  expect(s.lint).toEqual([['just', '--justfile', 'justfile', 'lint'], 'runner'])
+  expect(s.test).toEqual([['just', '--justfile', 'justfile', 'test'], 'runner'])
+  expect(s.typecheck![1]).toBe('default')
+  const at = await runnerSteps({ justfile: '@test:\n  true\n' })
+  expect(at.test).toEqual([['just', '--justfile', 'justfile', 'test'], 'runner'])
+})
+
+test('a Taskfile.yml task gives a runner step', async () => {
+  const s = await runnerSteps(taskfile)
+  expect(s.lint).toEqual([['task', '--taskfile', 'Taskfile.yml', 'lint'], 'runner'])
+  expect(s.test).toEqual([['task', '--taskfile', 'Taskfile.yml', 'test'], 'runner'])
+  expect(s.typecheck![1]).toBe('default')
+})
+
+test('a mise.toml task gives a runner step', async () => {
+  const s = await runnerSteps(miseToml)
+  expect(s.lint).toEqual([['mise', 'run', 'lint'], 'runner'])
+  expect(s.test).toEqual([['mise', 'run', 'test'], 'runner'])
+  expect(s.typecheck![1]).toBe('default')
+  const quoted = await runnerSteps({ 'mise.toml': '[tasks."test"]\nrun = "true"\n' })
+  expect(quoted.test).toEqual([['mise', 'run', 'test'], 'runner'])
+})
+
+test('the first runner with the target wins, in a fixed order', async () => {
+  const all = {
+    Makefile: 'lint:\n\ttrue\n',
+    justfile: 'lint:\n  true\ntest:\n  true\n',
+    'Taskfile.yml': 'tasks:\n  lint: echo\n  test: echo\n  typecheck: echo\n',
+    'mise.toml': '[tasks]\nlint = "true"\ntest = "true"\ntypecheck = "true"\n',
+  }
+  const s = await runnerSteps(all)
+  expect(s.lint![0]).toEqual(['make', '-f', 'Makefile', 'lint'])
+  expect(s.test![0]).toEqual(['just', '--justfile', 'justfile', 'test'])
+  expect(s.typecheck![0]).toEqual(['task', '--taskfile', 'Taskfile.yml', 'typecheck'])
+  const mise = await runnerSteps({ 'mise.toml': all['mise.toml'] })
+  expect(mise.typecheck![0]).toEqual(['mise', 'run', 'typecheck'])
+  const config = await resolveSteps(fakeCtx(), '/repo', reader(all), [{ id: 'claude-plugin', path: '.', steps: { lint: 'x' } }], [det('.')])
+  expect(config.find(x => x.name === 'lint')!.source).toBe('config')
 })
 
 test('requires asks for tsc only with a tsconfig', () => {
