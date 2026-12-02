@@ -139,6 +139,7 @@ Run only issue `<n>`. Skip steps 4 and 5 for other issues.
 - `<n>` is running: do step 3 for it.
   A `sync-conflict` of `/factory:merge` sets the job to `build` in a new round.
   The round has `sync.md`, so the builder merges the base branch first.
+  A fastlane job has round 0: its conflict sets `needs-human` (`sync-conflict-stop`).
   <!-- shortcut: only the merge session starts this round, upgrade when a run session must watch for new rounds -->
 - `<n>` is `needs-human`, with or without a PR: the human fixed the cause or
   answered in the issue. Call `job_sync`. When `job_sync` gives round 0, call
@@ -273,6 +274,8 @@ Show the report of the merger in simple words.
   `job_sync`. Start `factory:documenter` with `<jobDir>`.
 - Error `sync-conflict`: the job went back to build in a new round. Call
   `job_sync`. Start `factory:builder` with the new `<roundDir>`.
+- Error `sync-conflict-stop`: the fastlane job is `needs-human`. Start no agent.
+  Tell the human to run `/factory:run <n>`.
 - Error `tool-timeout`: the merge may have run. Call `job_sync`. State `docs`:
   start `factory:documenter` with `<jobDir>`. State `done`, or no job: the merge
   is done. State `approved` or `needs-human`: follow the transient error rule.

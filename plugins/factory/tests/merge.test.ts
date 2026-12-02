@@ -374,6 +374,32 @@ test('a sync conflict at the round limit sets needs-human', async () => {
   expect(t.merges).toEqual([])
 })
 
+// A fastlane job has round 0 and no spec: no build round can merge the base branch (#286).
+test('a sync conflict of a fastlane job sets needs-human with a stop comment', async () => {
+  const { ctx, t } = setup({ job: { round: 0 } }, [CONFLICT])
+  await expect(merge(ctx, t, 7)).rejects.toMatchObject({
+    code: 'sync-conflict-stop',
+    fix: 'The factory undid the merge. The job is needs-human: a fastlane job has no build round. Run /factory:run 7. The job goes to the regular process.',
+  })
+  expect(ctx.calls).toContainEqual(['git', '-C', WT, 'merge', '--abort'])
+  expect(t.states).toEqual(['needs-human'])
+  expect(t.posts).toHaveLength(1)
+  expect(t.posts[0]).toBe('Factory stopped: merging origin/main into factory/7 has a conflict. A fastlane job has no build round. Run /factory:run 7. The job goes to the regular process.')
+  expect((await readJob(ctx, 7)).round).toBe(0)
+  expect(await ctx.fs.exists(`${DIR}/round-1/sync.md`)).toBe(false)
+  expect(t.merges).toEqual([])
+})
+
+test('a sync conflict in another fastlane job sets it to needs-human', async () => {
+  const conflict: Reply = { argv: ['git', '-C', WT8, 'merge', '--no-edit'], result: { exitCode: 1, stderr: 'CONFLICT' } }
+  const { ctx, t } = setup({ others: [{ n: 8, labels: ['factory:approved'], job: { round: 0 } }] }, [conflict])
+  const r = await merge(ctx, t, 7)
+  expect(r.syncs).toEqual([{ issue: 8, outcome: 'conflict', state: 'needs-human' }])
+  expect(t.events).toContain('setState 8 needs-human')
+  expect(t.events.filter(e => e.startsWith('comment 8 Factory stopped:'))).toHaveLength(1)
+  expect(t.states).toEqual(['done'])
+})
+
 test('the sync-conflict-limit fix names maxRounds and /factory:run', async () => {
   const { ctx, t } = setup({ job: { round: 3 } }, [CONFLICT])
   await expect(merge(ctx, t, 7)).rejects.toMatchObject({

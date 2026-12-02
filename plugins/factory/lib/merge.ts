@@ -94,7 +94,12 @@ async function syncBase(ctx: Ctx, wt: string, issue: number, base: string): Prom
 }
 
 // After a sync conflict: a new build round with sync.md, so the builder merges the base branch.
-async function toBuild(ctx: Ctx, t: Tracker, issue: number, from: State, origin: string, branch: string) {
+// A fastlane job has round 0 and no spec: it stops at needs-human, and /factory:run takes it to spec (#286).
+async function toBuild(ctx: Ctx, t: Tracker, issue: number, from: State, round: number, origin: string, branch: string) {
+  if (round === 0) {
+    const reason = `${conflictReason(origin, branch)} ${fastlaneStop(issue)}`
+    return jobAdvance(ctx, t, { issue, to: 'needs-human', from, reason })
+  }
   // jobAdvance counts the round, applies the round limit, and sets the label and the assignees.
   const next = await jobAdvance(ctx, t, { issue, to: 'build', from })
   if (next.state !== 'build') return next
@@ -105,6 +110,7 @@ async function toBuild(ctx: Ctx, t: Tracker, issue: number, from: State, origin:
 }
 
 const conflictReason = (origin: string, branch: string): string => `merging ${origin} into ${branch} has a conflict.`
+const fastlaneStop = (issue: number): string => `A fastlane job has no build round. Run /factory:run ${issue}. The job goes to the regular process.`
 
 export type Sync = { issue: number; outcome: 'synced' } | { issue: number; outcome: 'conflict'; state: State } | { issue: number; outcome: 'failed'; error: string }
   | { outcome: 'backlog-failed'; error: string }
@@ -134,7 +140,7 @@ async function syncOthers(ctx: Ctx, t: Tracker, merged: number, base: string): P
         await must(ctx, ['git', '-C', job.worktree, 'push', 'origin', `HEAD:refs/heads/${branchName(m)}`])
         syncs.push({ issue: m, outcome: 'synced' })
       } else {
-        syncs.push({ issue: m, outcome: 'conflict', state: (await toBuild(ctx, t, m, 'approved', `origin/${base}`, job.branch)).state })
+        syncs.push({ issue: m, outcome: 'conflict', state: (await toBuild(ctx, t, m, 'approved', job.round, `origin/${base}`, job.branch)).state })
       }
     } catch (e) {
       syncs.push({ issue: m, outcome: 'failed', error: message(e) })
@@ -189,7 +195,10 @@ export async function merge(ctx: Ctx, t: Tracker, n: number): Promise<MergeResul
     // so the approver of that round does not ask an answered escalation again.
     await record(t, issue, found, reviewed)
     const reason = conflictReason(origin, job.branch)
-    const next = await toBuild(ctx, t, issue, state, origin, job.branch)
+    const next = await toBuild(ctx, t, issue, state, job.round, origin, job.branch)
+    if (job.round === 0) {
+      throw new FactoryError('sync-conflict-stop', reason, `The factory undid the merge. The job is needs-human: a fastlane job has no build round. Run /factory:run ${issue}. The job goes to the regular process.`)
+    }
     if (next.state !== 'build') {
       throw new FactoryError('sync-conflict-limit', `${reason} ${next.note ?? ''}`.trim(), `The job is needs-human at the round limit. Increase maxRounds in .factory/config.json. Then run /factory:run ${issue}.`)
     }
