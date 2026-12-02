@@ -15,7 +15,7 @@ const ISSUE = /^[1-9][0-9]*$/
 const fail = (r: { stderr: string }): string => r.stderr.trim() || 'git failed'
 
 // Removes the worktree. Returns false when it stays.
-async function removeWorktree(ctx: Ctx, wt: string, report: CleanupReport): Promise<boolean> {
+export async function removeWorktree(ctx: Ctx, wt: string, report: CleanupReport): Promise<boolean> {
   const status = await ctx.run(['git', '-C', wt, 'status', '--porcelain', '--untracked-files=no'])
   if (status.exitCode !== 0) return true // no worktree here
   if (status.stdout.trim() !== '') {

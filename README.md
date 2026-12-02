@@ -95,6 +95,7 @@ See [Developing the factory with the factory](#developing-the-factory-with-the-f
 | `/factory:choose <n> <draft>` | Chooses draft `A`, `B`, or `C` of the `needs-design` job `n`. Then it runs the job as `/factory:run <n>` |
 | `/factory:feedback <n> <text>` | Posts your text as a comment on the `needs-human` job `n`. Then it runs the job as `/factory:run <n>` |
 | `/factory:answer <n> <text>` | Posts your answer as a comment on the `needs-info` job `n`. Then it runs the job as `/factory:run <n>` |
+| `/factory:review <pr>` | Runs the reviewers of a high-risk job (`routing.high`) on a PR from someone else. Posts one comment with the result of each reviewer. Builds, pushes, and merges nothing, and the PR branch does not change. A fork PR gets a review of the code only: the reviewers run no code of it |
 | `/factory:status` | Shows free slots and the ready, running, and waiting jobs, with the next command for each |
 | `/factory:approve <n>` | Records your approval on the PR (or as a comment when it is your own PR). Merges nothing |
 | `/factory:merge <n>` | Syncs the branch with the base branch, runs the gate, and merges the PR. This call is your approval |
@@ -269,7 +270,7 @@ This loads the branch code in that process only.
 plugins/factory/
   .claude-plugin/plugin.json
   pipeline.md                # the main session's event loop, read by /factory:run
-  skills/{setup,config,add,plan,audit,run,choose,feedback,answer,status,approve,merge,reject}/SKILL.md
+  skills/{setup,config,add,plan,audit,run,choose,review,feedback,answer,status,approve,merge,reject}/SKILL.md
   agents/*.md                # intake, fastlane, spec-writer, designer, builder, 4 reviewers, approver, gate-runner, merger, documenter, planner, auditor
   hooks/tools.ts             # registers the mcp__factory__* tools
   lib/                       # tool logic, stacks, config migrations

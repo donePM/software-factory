@@ -302,6 +302,14 @@ test('code first section is the same in all nine agents', () => {
   ])
 })
 
+const REVIEW_PR = block(['agents/code-reviewer.md', 'agents/security-reviewer.md', 'agents/ui-reviewer.md', 'agents/ux-reviewer.md'], '## PR review', 'Read only the code')
+
+test('reviewers review a PR from someone else without spec, build, and gate files', () => {
+  for (const s of ['`- Mode: pr-review`', '`spec.md`, `build.md`, and `checks.md` do not exist', '`- Local run:`', 'run no code of the PR']) {
+    expect(REVIEW_PR).toContain(s)
+  }
+})
+
 test('reviewers have a fallback for a rewritten Bash call', () => {
   for (const s of ['`rtk', '`git -C <worktree> ...`', 'the `Grep` tool', 'the `Read` tool', 'the `## Diff` rule']) {
     expect(REVIEW_BASH).toContain(s)

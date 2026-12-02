@@ -18,6 +18,7 @@ import { planCreate, planFeedback } from '../lib/plan.ts'
 import { addToBacklog, switchProject, withBoard } from '../lib/project.ts'
 import { guardBash, guardMain } from '../lib/guard.ts'
 import { queue } from '../lib/queue.ts'
+import { reviewPost, reviewStart } from '../lib/prreview.ts'
 import { release } from '../lib/release.ts'
 import { setup } from '../lib/setup.ts'
 import { renderStatus, statusData } from '../lib/status.ts'
@@ -78,6 +79,19 @@ const issueTool = (name: string, description: string, run: (ctx: Ctx, t: Tracker
   handler: async (ctx, input) => {
     const n = issueOf(input)
     return boarded(ctx, t => run(ctx, t, n))
+  },
+})
+
+const prTool = (name: string, description: string, run: (ctx: Ctx, t: Tracker, pr: number) => Promise<unknown>): ToolDef => ({
+  name,
+  description,
+  inputSchema: { type: 'object', properties: { pr: { type: 'integer', minimum: 1 } }, required: ['pr'], additionalProperties: false },
+  handler: async (ctx, input) => {
+    const n = input.pr
+    if (typeof n !== 'number' || !Number.isInteger(n) || n < 1) {
+      throw new FactoryError('bad-input', `pr must be a positive integer, got ${JSON.stringify(n)}`)
+    }
+    return run(ctx, githubTracker(ctx, repoFromUrl((await loadConfig(ctx)).tracker.url)), n)
   },
 })
 
@@ -273,6 +287,16 @@ export const TOOLS: ToolDef[] = [
     const r = await jobSync(ctx, t, n)
     return { ...r, jobDir: r.job.jobDir, worktree: r.job.worktree }
   }),
+  prTool(
+    'review_start',
+    'Start the review of a PR from someone else: check out its head detached in .factory/reviews/<pr>/worktree, write job.md (Mode pr-review, Route of a high-risk job) and issue.md. Returns jobDir, roundDir and the reviewers with their models. Builds, pushes and merges nothing. Only /factory:review calls it.',
+    reviewStart,
+  ),
+  prTool(
+    'review_post',
+    'Post the routed reviews of /factory:review as one marker comment on the PR, then remove the review worktree and folder. Refuses while a routed review file is missing. Changes nothing on the branch.',
+    reviewPost,
+  ),
   numberTool('approve', 'Record the human approval of a job in state approved or needs-human. Takes the issue or the PR number. Changes no label. Only the human calls it.', approve),
   numberTool(
     'merge',
@@ -435,7 +459,7 @@ export const register: Register = on => {
   // shortcut: the flag stays until the session ends, upgrade when an end event of the run exists.
   let running = false
   let pinned = false
-  for (const command of ['factory:run', 'factory:feedback', 'factory:answer', 'factory:choose']) {
+  for (const command of ['factory:run', 'factory:feedback', 'factory:answer', 'factory:choose', 'factory:review']) {
     on('command.run', { command }, async (_$, e, next) => {
       running = true
       return next(e)

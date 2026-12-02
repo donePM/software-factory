@@ -1,6 +1,6 @@
 import type { Comment } from './types.ts'
 
-export type MarkerName = 'intake' | 'spec' | 'fastlane' | 'decision' | 'approval' | 'docs' | 'design' | `round-${number}`
+export type MarkerName = 'intake' | 'spec' | 'fastlane' | 'decision' | 'approval' | 'docs' | 'design' | 'review' | `round-${number}`
 
 export const MARKER_LINE = /^<!--\s*factory:[^>]*-->\s*$/
 

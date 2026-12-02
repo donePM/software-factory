@@ -110,7 +110,11 @@ This loads the branch code in that process only.
   links and the `docs.md` text, and sets `done`.
   Models and tools are set in their frontmatter; reviewer models come from
   `## Route` in `job.md`.
-- Skills (`/factory:setup|config|add|plan|audit|run|choose|feedback|answer|status|approve|merge|reject|release`) are thin entry points.
+- Skills (`/factory:setup|config|add|plan|audit|run|choose|review|feedback|answer|status|approve|merge|reject|release`) are thin entry points.
+  `/factory:review <pr>` calls `review_start` (detached worktree and job files in `.factory/reviews/<pr>/`,
+  `- Mode: pr-review` in `job.md`), starts the routed reviewers, and calls `review_post`: one
+  `<!-- factory:review -->` comment on the PR, then the folder goes. No build, no push, no merge.
+  The `## PR review` section is the same in the four `code|security|ux|ui` reviewers: change it in all places.
   Each passes `${CLAUDE_PLUGIN_ROOT}`.
 - Local working copy: `.factory/jobs/<n>/` (`job.md`, `issue.md`, `intake.md`, `running.md`,
   `spec.md`, `design/`, `fastlane.md`, `fastlane/`, `round-N/`, `decision.md`, `docs.md`) and `.factory/worktrees/<n>/`. Both are

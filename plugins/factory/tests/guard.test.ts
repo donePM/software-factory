@@ -135,7 +135,7 @@ test('the main session cannot run Bash after /factory:run', async ($, on) => {
   expect(ran).toEqual([])
 })
 
-for (const command of ['factory:feedback', 'factory:answer', 'factory:choose']) {
+for (const command of ['factory:feedback', 'factory:answer', 'factory:choose', 'factory:review']) {
   test(`the main session cannot run Bash after /factory:feedback or /factory:answer (${command})`, async ($, on) => {
     const ran = runHost(on)
     await $.command.run({ command } as never)

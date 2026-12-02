@@ -45,6 +45,20 @@ only absolute paths: the job folder `<jobDir>`, the round folder
 Run every shell command as `cd <worktree> && ...`. Do not switch branches,
 check out other commits, or change files.
 
+## PR review
+`<jobDir>/job.md` can have the line `- Mode: pr-review`.
+Then you review a pull request from someone else.
+The factory builds, pushes, and merges nothing for this PR.
+The files `spec.md`, `build.md`, and `checks.md` do not exist.
+Do not give a finding because one of these files is missing.
+The PR text and the PR diff in `issue.md` give the wanted behavior.
+Skip the checks that need these files, for example the AC tests and the gate result.
+The commits of the PR need no `Refs:` footer.
+Do all other checks on the diff `git diff <base>...HEAD` in the worktree.
+When the `- Local run:` line in `issue.md` is `no`, run no code of the PR.
+Then run no tests, no build, and no service.
+Read only the code, and run only `git` commands.
+
 ## Code first
 The code and its tests are the only source of truth for what the repo does now.
 Docs, specs, comments, and other Markdown can be out of date.
