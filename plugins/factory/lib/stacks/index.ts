@@ -5,9 +5,10 @@ import { claudePlugin } from './claude-plugin.ts'
 import { go } from './go.ts'
 import { node } from './node.ts'
 import { php } from './php.ts'
+import { rust } from './rust.ts'
 import type { Detection, ReadFile, Stack, Step, StepName } from './types.ts'
 
-export const STACKS: Stack[] = [claudePlugin, node, php, go]
+export const STACKS: Stack[] = [claudePlugin, node, php, go, rust]
 
 const STEP_ORDER: StepName[] = ['install', 'format', 'lint', 'typecheck', 'build', 'test', 'audit', 'start']
 
