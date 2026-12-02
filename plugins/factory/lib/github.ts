@@ -219,7 +219,11 @@ export function githubTracker(ctx: Ctx, repo: string): Tracker {
       return rows.map(toPr).filter(p => p.state === 'MERGED')
     },
     async openPr(branch, base, title, body, labels) {
-      const r = JSON.parse(await api('POST', 'pulls', { title, head: branch, base, body, draft: false })) as RawPr
+      // The app opens the PR, so the PR author is the bot and the operator can approve it. All other writes keep the gh login:
+      // the factory login is also the operator of the comments and the approval.
+      const run = ctx.appRun?.(repo) ?? ctx.run
+      const input = JSON.stringify({ title, head: branch, base, body, draft: false })
+      const r = JSON.parse(await must({ ...ctx, run }, ['gh', 'api', '-X', 'POST', `repos/${repo}/pulls`, '--input', '-'], { stdin: input })) as RawPr
       if (labels.length > 0) await api('POST', `issues/${r.number}/labels`, { labels })
       return { number: r.number, url: r.html_url }
     },

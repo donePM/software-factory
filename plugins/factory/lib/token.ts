@@ -124,6 +124,11 @@ export function appSource(run: Run, repo: string, now: () => number): TokenSourc
   }
 }
 
+// The token of first, else the token of second: the app when it is installed, else the gh login.
+export function fallbackSource(first: TokenSource, second: TokenSource): TokenSource {
+  return { kind: first.kind, token: async () => await first.token() ?? await second.token() }
+}
+
 // git reads the password from GH_TOKEN, so the token never goes into the git config.
 // The empty helper first removes the helpers of the user config for github.com.
 const GIT_HELPER = '!f() { test "$1" = get && echo username=x-access-token && echo "password=$GH_TOKEN"; }; f'

@@ -29,7 +29,7 @@ import type { PaneRow } from '../lib/pane.ts'
 import { logRefresh, refreshSnapshot, statusPath, writeSnapshot } from '../lib/view.ts'
 import type { Snapshot } from '../lib/view.ts'
 import type { Tracker } from '../lib/tracker.ts'
-import { loginSource, withToken } from '../lib/token.ts'
+import { appSource, fallbackSource, loginSource, withToken } from '../lib/token.ts'
 import type { Ctx, State } from '../lib/types.ts'
 
 export type ToolDef = {
@@ -384,7 +384,8 @@ export async function makeCtx($: any): Promise<Ctx> {
       timeoutMs: Math.min(opts?.timeoutMs ?? DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS),
     })
   // Every gh and git call gets its token from the token source.
-  const run = withToken(raw, loginSource(raw))
+  const login = loginSource(raw)
+  const run = withToken(raw, login)
   // $.fs has no append, no lock and no rename: the shell does them. Exit code 75 means: another process has the lock.
   const sh = async (script: string, args: string[], stdin?: string): Promise<boolean> => {
     const r = await run(['sh', '-c', script, 'sh', ...args], stdin === undefined ? undefined : { stdin })
@@ -407,6 +408,8 @@ export async function makeCtx($: any): Promise<Ctx> {
       } catch {}
     },
     run,
+    // Only openPr uses the app token. Without the app key or an installation, the gh login opens the PR.
+    appRun: repo => withToken(raw, fallbackSource(appSource(raw, repo, () => Date.now()), login)),
     fs: {
       read: p => $.fs.read(p),
       write: async (p, text) => {

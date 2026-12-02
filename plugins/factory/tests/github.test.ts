@@ -376,6 +376,18 @@ test('openPr opens a normal PR through REST, then adds the labels', async () => 
   expect(graphql(ctx.calls)).toEqual([])
 })
 
+test('openPr opens the PR with the app run of the repo, and adds the labels with the login', async () => {
+  const ctx = spyCtx([...writes])
+  const app: string[] = []
+  ctx.appRun = repo => async argv => {
+    app.push(`${repo} ${argv.join(' ')}`)
+    return { exitCode: 0, stdout: JSON.stringify(restPr({ html_url: 'https://github.com/a/b/pull/9' })), stderr: '' }
+  }
+  await githubTracker(ctx, 'a/b').openPr('factory/5', 'main', 'feat: x', 'Body', ['factory:pr'])
+  expect(app).toEqual(['a/b gh api -X POST repos/a/b/pulls --input -'])
+  expect(ctx.stdins.map(s => s.argv.join(' '))).toEqual(['gh api -X POST repos/a/b/issues/9/labels --input -'])
+})
+
 test('findPr reads the PRs of the branch through REST and returns the first match or null', async () => {
   const hit = spyCtx([{ argv: FIND_ARGV.slice(0, 3), result: { stdout: JSON.stringify(restPr()) } }])
   expect(await githubTracker(hit, 'a/b').findPr('factory/5')).toEqual(prOut)

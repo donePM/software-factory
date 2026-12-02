@@ -84,7 +84,10 @@ This loads the branch code in that process only.
   comes later), as `GH_TOKEN` and a git credential helper for github.com.
   `appSource` reads the app key from the keychain, signs an RS256 JWT (SHA-256 from
   `crypto.subtle.digest`, RSA with BigInt: the runtime has no `importKey` or `sign`), and gets a
-  1 h installation token through `curl` with the headers on stdin. `makeCtx` does not use it yet.
+  1 h installation token through `curl` with the headers on stdin. `makeCtx` gives it to `ctx.appRun`,
+  with the gh login as the fallback (`fallbackSource`). Only `openPr` uses it: the bot is the PR author,
+  so the merge approves the PR with the gh login. All other writes keep the gh login, because the
+  factory login is also the operator of the comments.
   `app_create` (`lib/app.ts`, `/factory:setup bot`) creates a GitHub App with the manifest
   flow and keeps its private key only in the macOS keychain (`security -i` on stdin), never in a file.
 - `plugins/factory/pipeline.md` is the main session's event loop. `/factory:run`

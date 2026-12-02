@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { loginSource, withToken, type TokenSource } from '../lib/token.ts'
+import { fallbackSource, loginSource, withToken, type TokenSource } from '../lib/token.ts'
 import type { RunOpts, RunResult } from '../lib/types.ts'
 
 function recorder(token = 'gho_abc') {
@@ -56,4 +56,12 @@ test('withToken leaves other commands and calls without a token unchanged', asyn
   await withToken(r.run, { kind: 'app', token: async () => 'ghs_app' })(['npm', 'test'], { cwd: '/x' })
   expect(r.calls[0]?.opts).toBeUndefined()
   expect(r.calls[1]?.opts).toEqual({ cwd: '/x' })
+})
+
+test('fallbackSource gives the token of the first source, else the token of the second', async () => {
+  const app: TokenSource = { kind: 'app', token: async () => 'ghs_app' }
+  const none: TokenSource = { kind: 'app', token: async () => undefined }
+  const login: TokenSource = { kind: 'login', token: async () => 'gho_abc' }
+  expect(await fallbackSource(app, login).token()).toBe('ghs_app')
+  expect(await fallbackSource(none, login).token()).toBe('gho_abc')
 })
