@@ -15,7 +15,7 @@ const NODE = [{ id: 'node', path: '.' }]
 test('plan lists only the missing common files', async () => {
   const ctx = fakeCtx({ replies, files: { '/repo/README.md': 'mine\n', '/repo/.editorconfig': 'x\n' } })
   const r = await planRepoFiles(ctx, 'a/b', NODE)
-  expect(r.files.map(f => f.path)).toEqual(['CHANGELOG.md', '.gitignore', 'SECURITY.md', '.github/pull_request_template.md', '.github/release.yml', '.github/dependabot.yml', '.github/workflows/conventional.yml'])
+  expect(r.files.map(f => f.path)).toEqual(['CHANGELOG.md', '.gitignore', 'SECURITY.md', '.github/pull_request_template.md', '.github/release.yml', '.github/dependabot.yml', '.github/workflows/conventional.yml', '.github/workflows/update-changelog.yml'])
   expect(r.askLicense).toBe(true)
   expect(ctx.files['/repo/README.md']).toBe('mine\n')
 })
@@ -23,7 +23,7 @@ test('plan lists only the missing common files', async () => {
 test('plan fills the templates from repo and stacks', async () => {
   const r = await planRepoFiles(fakeCtx({ replies }), 'a/b', NODE, 'mit')
   const text = (p: string) => r.files.find(f => f.path === p)!.content
-  expect(r.files.map(f => f.path)).toEqual(['README.md', 'CHANGELOG.md', '.gitignore', '.editorconfig', 'SECURITY.md', 'LICENSE', '.github/pull_request_template.md', '.github/release.yml', '.github/dependabot.yml', '.github/workflows/conventional.yml'])
+  expect(r.files.map(f => f.path)).toEqual(['README.md', 'CHANGELOG.md', '.gitignore', '.editorconfig', 'SECURITY.md', 'LICENSE', '.github/pull_request_template.md', '.github/release.yml', '.github/dependabot.yml', '.github/workflows/conventional.yml', '.github/workflows/update-changelog.yml'])
   expect(text('README.md')).toContain('# b\n')
   expect(text('README.md')).toContain('Tiny tool.')
   expect(text('README.md')).toContain('actions/workflows/tests.yml/badge.svg')
@@ -114,6 +114,33 @@ test('the workflow pattern accepts and rejects the same titles as the gate', () 
 test('an existing conventional.yml stays unchanged', async () => {
   const r = await planRepoFiles(fakeCtx({ replies, files: { '/repo/.github/workflows/conventional.yml': 'x' } }), 'a/b', NODE, 'none')
   expect(r.files.some(f => f.path === '.github/workflows/conventional.yml')).toBe(false)
+})
+
+test('plan adds update-changelog.yml that runs only on a published release and opens a PR', async () => {
+  const r = await planRepoFiles(fakeCtx({ replies }), 'a/b', NODE, 'none', 'trunk')
+  const yml = r.files.find(f => f.path === '.github/workflows/update-changelog.yml')!.content
+  expect(yml).toContain('on:\n  release:\n    types: [published]\n\npermissions:')
+  expect(yml).not.toContain('workflow_dispatch')
+  expect(yml).not.toContain('pull_request')
+  expect(yml).toContain('BASE: trunk')
+  expect(yml).toContain('contents: write')
+  expect(yml).toContain('pull-requests: write')
+  expect(yml).toContain('changelog/$TAG')
+  expect(yml).toContain('gh pr create')
+  expect(yml).toContain('--label skip-changelog')
+  expect(yml).toContain('docs(changelog): update CHANGELOG for $TAG')
+  expect(yml).toContain('## [Unreleased]')
+  expect(yml).toContain('GITHUB_STEP_SUMMARY')
+  expect(yml).not.toContain('uses:')
+  // The tag and the notes reach the shell only through env and files, never through an expression in run.
+  const runs = [...yml.matchAll(/run: \|\n((?: {10}.*\n|\n)*)/g)].map(m => m[1]!)
+  expect(runs.length).toBe(1)
+  for (const run of runs) expect(run).not.toContain('${{')
+})
+
+test('an existing update-changelog.yml stays unchanged', async () => {
+  const r = await planRepoFiles(fakeCtx({ replies, files: { '/repo/.github/workflows/update-changelog.yml': 'x' } }), 'a/b', NODE, 'none')
+  expect(r.files.some(f => f.path === '.github/workflows/update-changelog.yml')).toBe(false)
 })
 
 const SHA = (c: string) => c.repeat(40)

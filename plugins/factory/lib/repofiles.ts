@@ -189,6 +189,69 @@ jobs:
 `
 }
 
+// After a release that a person published, adds its notes to CHANGELOG.md on changelog/<tag> through the Contents API
+// (GitHub signs the commit), opens a PR with skip-changelog and merges it. A failed PR or merge only reports in the summary.
+// A release made with GITHUB_TOKEN starts no workflow, so no workflow publishes a release.
+function updateChangelog(base: string): string {
+  return `name: update-changelog
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  changelog:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Add the release notes to CHANGELOG.md and open a PR
+        env:
+          GH_TOKEN: \${{ github.token }}
+          REPO: \${{ github.repository }}
+          TAG: \${{ github.event.release.tag_name }}
+          BASE: ${base}
+        run: |
+          set -uo pipefail
+          say() { echo "$1" >> "$GITHUB_STEP_SUMMARY"; }
+          url="https://github.com/$REPO"
+          title="docs(changelog): update CHANGELOG for $TAG"
+          branch="changelog/$TAG"
+          gh api "repos/$REPO/contents/CHANGELOG.md?ref=$BASE" > file.json || { say "No CHANGELOG.md on $BASE: nothing to update."; exit 0; }
+          jq -r .content file.json | base64 -d > CHANGELOG.md
+          if grep -qF "## [$TAG]" CHANGELOG.md; then say "CHANGELOG.md already has $TAG."; exit 0; fi
+          grep -qxF '## [Unreleased]' CHANGELOG.md || { say "CHANGELOG.md has no '## [Unreleased]' line. Add it, then add $TAG by hand."; exit 1; }
+          gh release view "$TAG" --repo "$REPO" --json body,publishedAt > release.json || exit 1
+          date=$(jq -r '.publishedAt[0:10]' release.json)
+          # The notes go one heading level down, under the version heading.
+          jq -r '.body // ""' release.json | sed -E 's/^(#+) /#\\1 /' > notes.md
+          prev=$(grep -oE '^## \\[[^]]+\\]' CHANGELOG.md | sed -E 's/^## \\[(.*)\\]$/\\1/' | grep -vxF Unreleased | head -n 1 || true)
+          if [ -n "$prev" ]; then link="[$TAG]: $url/compare/$prev...$TAG"; else link="[$TAG]: $url/releases/tag/$TAG"; fi
+          awk -v head="## [$TAG] - $date" -v unrel="[Unreleased]: $url/compare/$TAG...HEAD" -v link="$link" '
+            $0 == "## [Unreleased]" && !done { print; print ""; print head; print ""; while ((getline l < "notes.md") > 0) print l; done = 1; next }
+            /^\\[Unreleased\\]: / { print unrel; print link; linked = 1; next }
+            { print }
+            END { if (!linked) { print ""; print unrel; print link } }
+          ' CHANGELOG.md > next.md
+          sha=$(gh api "repos/$REPO/git/ref/heads/$BASE" --jq .object.sha) || exit 1
+          gh api -X POST "repos/$REPO/git/refs" -f "ref=refs/heads/$branch" -f "sha=$sha" > /dev/null || exit 1
+          gh api -X PUT "repos/$REPO/contents/CHANGELOG.md" -f "message=$title" -f "content=$(base64 -w0 next.md)" \\
+            -f "sha=$(jq -r .sha file.json)" -f "branch=$branch" > /dev/null || exit 1
+          pr=$(gh pr create --repo "$REPO" --base "$BASE" --head "$branch" --title "$title" --label skip-changelog \\
+            --body "Adds the release notes of $TAG to CHANGELOG.md.") \\
+            || { say "Cannot open the PR. Open it by hand: $url/compare/$BASE...$branch"; exit 1; }
+          if gh pr merge "$pr" --merge --subject "$title (#\${pr##*/})"; then
+            gh api -X DELETE "repos/$REPO/git/refs/heads/$branch" > /dev/null || true
+            say "CHANGELOG.md has $TAG: $pr"
+          else
+            say "Cannot merge the PR. Merge it by hand: $pr"
+            exit 1
+          fi
+`
+}
+
 // The action at the commit of its latest release, with the version as a comment. Dependabot keeps the pin current.
 async function pin(ctx: Ctx, action: string): Promise<string> {
   const tag = (await ghJson(ctx, `repos/${action}/releases/latest`))?.tag_name
@@ -353,6 +416,7 @@ export async function planRepoFiles(ctx: Ctx, repo: string, stacks: { id: string
   if (await missing('.github/release.yml')) add('.github/release.yml', RELEASE)
   if (await missing('.github/dependabot.yml')) add('.github/dependabot.yml', dependabot(stacks))
   if (await missing('.github/workflows/conventional.yml')) add('.github/workflows/conventional.yml', conventional(base))
+  if (await missing('.github/workflows/update-changelog.yml')) add('.github/workflows/update-changelog.yml', updateChangelog(base))
   if (steps.length > 0 && (await missing('.github/workflows/tests.yml'))) add('.github/workflows/tests.yml', await tests(ctx, base, steps))
   return { files, askLicense: !hasLicense && license === undefined }
 }
