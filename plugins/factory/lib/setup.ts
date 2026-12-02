@@ -91,7 +91,7 @@ export async function setup(ctx: Ctx, input: SetupInput): Promise<SetupReport> {
   const repo = repoFromUrl(cfg.tracker.url)
   const enableWiki = cfg.docs?.target === 'wiki' && (await wikiOn(ctx, repo)) === false
   if (!input.apply) {
-    const standard = await githubTracker(ctx, repo).applyStandard(false)
+    const standard = await githubTracker(ctx, repo).applyStandard(false, cfg.baseBranch)
     return { checks, config: cfg, applied: false, ...empty, migrated, standard, labels: labelSet().length, next: ['Run setup again with apply true.'], askProject, askLanguage, askDocs, enableWiki }
   }
 
@@ -104,7 +104,7 @@ export async function setup(ctx: Ctx, input: SetupInput): Promise<SetupReport> {
   const tracker = githubTracker(ctx, repo)
   const labels = labelSet()
   await tracker.ensureLabels(labels)
-  const standard = await tracker.applyStandard(true)
+  const standard = await tracker.applyStandard(true, cfg.baseBranch)
   const swept = await sweep(ctx, tracker)
   const next = ['Commit .factory/config.json (chore(factory): add factory config).', 'Run the gate once on the base branch.']
   const edit = enableWiki ? await ctx.run(['gh', 'repo', 'edit', repo, '--enable-wiki']) : undefined

@@ -67,6 +67,11 @@ const STANDARD: Record<string, string | boolean> = {
   merge_commit_title: 'PR_TITLE', merge_commit_message: 'PR_BODY', delete_branch_on_merge: true, has_issues: true,
 }
 
+const RULESET = 'factory-base-protection'
+type RawRuleset = { id: number; name: string; enforcement?: string; conditions?: { ref_name?: { include?: string[] } }; rules?: { type: string }[] }
+const rulesetOf = (r: RawRuleset): string =>
+  [r.enforcement ?? '(none)', (r.conditions?.ref_name?.include ?? []).join(','), (r.rules ?? []).map(x => x.type).sort().join(',')].join(' ')
+
 // Labels read or written less than this long ago are still the labels of the issue.
 const REUSE_MS = 60_000
 
@@ -254,11 +259,11 @@ export function githubTracker(ctx: Ctx, repo: string): Tracker {
         }
       }
     },
-    async applyStandard(apply) {
+    async applyStandard(apply, base) {
       const page = `https://github.com/${repo}/settings`
       // A read that the API refuses (no admin rights, a plan without the feature) gives (unknown): the check stays a gap with its fix.
-      const get = async (path: string): Promise<Raw | undefined> => {
-        try { return JSON.parse(await gh(['api', `repos/${repo}/${path}`])) as Raw } catch { return undefined }
+      const get = async <T = Raw>(path: string): Promise<T | undefined> => {
+        try { return JSON.parse(await gh(['api', `repos/${repo}/${path}`])) as T } catch { return undefined }
       }
       const put = (path: string, body?: unknown): Promise<string> =>
         body === undefined ? gh(['api', '-X', 'PUT', `repos/${repo}/${path}`]) : api('PUT', path, body)
@@ -273,6 +278,15 @@ export function githubTracker(ctx: Ctx, repo: string): Tracker {
         const pvr = await get('private-vulnerability-reporting')
         const flow = await get('actions/permissions/workflow')
         const perms = await get('actions/permissions')
+        // The factory finds its ruleset by name: a second setup updates it and creates no second one.
+        const sets = await get<RawRuleset[]>('rulesets?includes_parents=false')
+        const id = sets?.find(r => r.name === RULESET)?.id
+        const own = id === undefined ? undefined : await get<RawRuleset>(`rulesets/${id}`)
+        const ruleset = {
+          name: RULESET, target: 'branch', enforcement: 'active',
+          conditions: { ref_name: { include: [`refs/heads/${base}`], exclude: [] } }, rules: [{ type: 'deletion' }, { type: 'non_fast_forward' }],
+        }
+        const rulesetActual = sets === undefined ? undefined : own === undefined ? (id === undefined ? '(missing)' : undefined) : rulesetOf(own)
         const security = (raw.security_and_analysis ?? {}) as Record<string, { status?: unknown } | undefined>
         const status = (name: string): unknown => security[name]?.status
         const scan = (name: string) => () =>
@@ -288,6 +302,7 @@ export function githubTracker(ctx: Ctx, repo: string): Tracker {
           ['default_workflow_permissions', flow?.default_workflow_permissions, 'read', `Set the workflow permissions to "Read repository contents and packages permissions" in ${page}/actions.`, flowWrite],
           ['can_approve_pull_request_reviews', flow?.can_approve_pull_request_reviews, true, `Turn on "Allow GitHub Actions to create and approve pull requests" in ${page}/actions.`, flowWrite],
           ['sha_pinning_required', perms?.sha_pinning_required, true, `Turn on "Require actions to be pinned to a full-length commit SHA" in ${page}/actions. If the page does not show it, your plan does not offer it yet.`, () => put('actions/permissions', { enabled: perms?.enabled !== false, sha_pinning_required: true })],
+          ['base_ruleset', rulesetActual, rulesetOf({ id: 0, ...ruleset }), `Add a branch ruleset "${RULESET}" for ${base} that blocks force pushes and deletions in ${page}/rules.`, () => id === undefined ? api('POST', 'rulesets', ruleset) : api('PUT', `rulesets/${id}`, ruleset)],
         ]
         const writes = new Map<string, () => Promise<unknown>>()
         for (const [key, actual, want, fix, write] of extra) {

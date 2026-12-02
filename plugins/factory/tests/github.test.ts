@@ -424,20 +424,28 @@ const repoJson = (over: Record<string, unknown> = {}) => JSON.stringify({
 })
 const flowJson = (over: Record<string, unknown> = {}) => JSON.stringify({ default_workflow_permissions: 'read', can_approve_pull_request_reviews: true, ...over })
 const permsJson = (over: Record<string, unknown> = {}) => JSON.stringify({ enabled: true, allowed_actions: 'all', sha_pinning_required: true, ...over })
+const rulesetJson = (include = 'refs/heads/main') => JSON.stringify({
+  id: 7, name: 'factory-base-protection', target: 'branch', enforcement: 'active',
+  conditions: { ref_name: { include: [include], exclude: [] } }, rules: [{ type: 'non_fast_forward' }, { type: 'deletion' }],
+})
+const RULESET_BODY = '{"name":"factory-base-protection","target":"branch","enforcement":"active",'
+  + '"conditions":{"ref_name":{"include":["refs/heads/main"],"exclude":[]}},"rules":[{"type":"deletion"},{"type":"non_fast_forward"}]}'
 const secure: Reply[] = [
   { argv: ['gh', 'api', 'repos/a/b/vulnerability-alerts'] },
   { argv: ['gh', 'api', 'repos/a/b/private-vulnerability-reporting'], result: { stdout: '{"enabled":true}' } },
   { argv: ['gh', 'api', 'repos/a/b/actions/permissions/workflow'], result: { stdout: flowJson() } },
   { argv: ['gh', 'api', 'repos/a/b/actions/permissions'], result: { stdout: permsJson() } },
+  { argv: ['gh', 'api', 'repos/a/b/rulesets?includes_parents=false'], result: { stdout: '[{"id":7,"name":"factory-base-protection"}]' } },
+  { argv: ['gh', 'api', 'repos/a/b/rulesets/7'], result: { stdout: rulesetJson() } },
 ]
 const SECURITY_KEYS = [
   'secret_scanning', 'secret_scanning_push_protection', 'vulnerability_alerts', 'dependabot_security_updates',
-  'private_vulnerability_reporting', 'default_workflow_permissions', 'can_approve_pull_request_reviews', 'sha_pinning_required',
+  'private_vulnerability_reporting', 'default_workflow_permissions', 'can_approve_pull_request_reviews', 'sha_pinning_required', 'base_ruleset',
 ]
 
 test('applyStandard reports the security and Actions settings as ok', async () => {
   const ctx = spyCtx([...writes, { argv: ['gh', 'api', 'repos/a/b'], result: { stdout: repoJson() } }, ...secure])
-  const checks = await githubTracker(ctx, 'a/b').applyStandard(true)
+  const checks = await githubTracker(ctx, 'a/b').applyStandard(true, 'main')
   expect(SECURITY_KEYS.every(k => checks.some(c => c.key === k && c.ok))).toBe(true)
   expect(checks.filter(c => !c.ok)).toEqual([])
   expect(has(ctx.calls, 'gh', 'api', '-X')).toBe(false)
@@ -451,12 +459,13 @@ test('applyStandard turns on the missing security and Actions settings', async (
     { argv: ['gh', 'api', 'repos/a/b/private-vulnerability-reporting'], result: { stdout: '{"enabled":false}' } },
     { argv: ['gh', 'api', 'repos/a/b/actions/permissions/workflow'], result: { stdout: flowJson({ default_workflow_permissions: 'write', can_approve_pull_request_reviews: false }) } },
     { argv: ['gh', 'api', 'repos/a/b/actions/permissions'], result: { stdout: permsJson({ sha_pinning_required: false }) } },
+    { argv: ['gh', 'api', 'repos/a/b/rulesets?includes_parents=false'], result: { stdout: '[]' } },
   ])
-  const checks = await githubTracker(ctx, 'a/b').applyStandard(false)
+  const checks = await githubTracker(ctx, 'a/b').applyStandard(false, 'main')
   expect(checks.filter(c => !c.ok).map(c => c.key)).toEqual(SECURITY_KEYS)
   expect(checks.find(c => c.key === 'secret_scanning_push_protection')).toMatchObject({ actual: '(unknown)', expected: 'enabled' })
   expect(checks.find(c => c.key === 'vulnerability_alerts')).toMatchObject({ actual: 'disabled' })
-  await githubTracker(ctx, 'a/b').applyStandard(true)
+  await githubTracker(ctx, 'a/b').applyStandard(true, 'main')
   expect(ctx.stdins.filter(s => s.argv[2] === '-X').map(s => [s.argv.slice(3, 5).join(' '), s.stdin])).toEqual([
     ['PATCH repos/a/b', '{"security_and_analysis":{"secret_scanning":{"status":"enabled"}}}'],
     ['PATCH repos/a/b', '{"security_and_analysis":{"secret_scanning_push_protection":{"status":"enabled"}}}'],
@@ -465,7 +474,23 @@ test('applyStandard turns on the missing security and Actions settings', async (
     ['PUT repos/a/b/private-vulnerability-reporting', undefined],
     ['PUT repos/a/b/actions/permissions/workflow', '{"default_workflow_permissions":"read","can_approve_pull_request_reviews":true}'],
     ['PUT repos/a/b/actions/permissions', '{"enabled":true,"sha_pinning_required":true}'],
+    ['POST repos/a/b/rulesets', RULESET_BODY],
   ])
+})
+
+test('applyStandard updates its own ruleset when it does not protect the base branch', async () => {
+  const ctx = spyCtx([
+    ...writes,
+    { argv: ['gh', 'api', 'repos/a/b'], result: { stdout: repoJson() } },
+    ...secure.filter(r => r.argv[2] !== 'repos/a/b/rulesets/7'),
+    { argv: ['gh', 'api', 'repos/a/b/rulesets/7'], result: { stdout: rulesetJson('refs/heads/old') } },
+  ])
+  const checks = await githubTracker(ctx, 'a/b').applyStandard(true, 'main')
+  expect(checks.find(c => c.key === 'base_ruleset')).toMatchObject({
+    ok: false, actual: 'active refs/heads/old deletion,non_fast_forward', expected: 'active refs/heads/main deletion,non_fast_forward',
+  })
+  expect(ctx.stdins.filter(s => s.argv[2] === '-X').map(s => [s.argv.slice(3, 5).join(' '), s.stdin])).toEqual([['PUT repos/a/b/rulesets/7', RULESET_BODY]])
+  expect(has(ctx.calls, 'gh', 'api', '-X', 'POST')).toBe(false)
 })
 
 test('applyStandard keeps a refused or unreadable setting as a gap with a Fix line', async () => {
@@ -476,7 +501,7 @@ test('applyStandard keeps a refused or unreadable setting as a gap with a Fix li
     ...secure.filter(r => r.argv[2] !== 'repos/a/b/actions/permissions' && r.argv[2] !== 'repos/a/b/private-vulnerability-reporting'),
     { argv: ['gh', 'api', 'repos/a/b/actions/permissions'], result: { stdout: permsJson({ sha_pinning_required: undefined }) } },
   ])
-  const checks = await githubTracker(ctx, 'a/b').applyStandard(true)
+  const checks = await githubTracker(ctx, 'a/b').applyStandard(true, 'main')
   expect(checks.filter(c => !c.ok).map(c => c.key)).toEqual(['private_vulnerability_reporting', 'sha_pinning_required'])
   expect(checks.find(c => c.key === 'sha_pinning_required')).toMatchObject({ actual: '(unknown)', expected: 'true' })
   expect(checks.find(c => c.key === 'sha_pinning_required')!.fix).toContain('https://github.com/a/b/settings/actions')
@@ -489,10 +514,10 @@ test('applyStandard reports and fixes drift', async () => {
     { argv: ['gh', 'api', 'repos/a/b'], result: { stdout: repoJson({ allow_squash_merge: true }) } },
     ...secure,
   ])
-  const checks = await githubTracker(ctx, 'a/b').applyStandard(false)
+  const checks = await githubTracker(ctx, 'a/b').applyStandard(false, 'main')
   expect(checks.find(c => c.key === 'allow_squash_merge')).toMatchObject({ ok: false, actual: 'true', expected: 'false' })
   expect(checks.filter(c => !c.ok).length).toBe(1)
-  await githubTracker(ctx, 'a/b').applyStandard(true)
+  await githubTracker(ctx, 'a/b').applyStandard(true, 'main')
   const patch = ctx.stdins.find(s => s.argv.includes('PATCH'))!
   expect(patch.argv).toEqual(['gh', 'api', '-X', 'PATCH', 'repos/a/b', '--input', '-'])
   expect(JSON.parse(patch.stdin!)).toEqual({ allow_squash_merge: false })
@@ -500,7 +525,7 @@ test('applyStandard reports and fixes drift', async () => {
 
 test('applyStandard without apply only reads', async () => {
   const ctx = spyCtx([{ argv: ['gh', 'api', 'repos/a/b'], result: { stdout: repoJson({ has_issues: false }) } }])
-  await githubTracker(ctx, 'a/b').applyStandard(false)
+  await githubTracker(ctx, 'a/b').applyStandard(false, 'main')
   expect(has(ctx.calls, 'gh', 'api', '-X', 'PATCH')).toBe(false)
 })
 
@@ -551,7 +576,7 @@ test('applyStandard sends both merge commit fields when one drifts', async () =>
     { argv: ['gh', 'api', 'repos/a/b'], result: { stdout: repoJson({ merge_commit_message: 'BLANK' }) } },
     ...secure,
   ])
-  await githubTracker(ctx, 'a/b').applyStandard(true)
+  await githubTracker(ctx, 'a/b').applyStandard(true, 'main')
   const patch = ctx.stdins.find(s => s.argv.includes('PATCH'))!
   expect(JSON.parse(patch.stdin!)).toEqual({ merge_commit_title: 'PR_TITLE', merge_commit_message: 'PR_BODY' })
 })
@@ -560,7 +585,7 @@ test('applyStandard shows a missing field as (missing)', async () => {
   const raw = JSON.parse(repoJson())
   delete raw.has_issues
   const ctx = spyCtx([{ argv: ['gh', 'api', 'repos/a/b'], result: { stdout: JSON.stringify(raw) } }])
-  const checks = await githubTracker(ctx, 'a/b').applyStandard(false)
+  const checks = await githubTracker(ctx, 'a/b').applyStandard(false, 'main')
   expect(checks.find(c => c.key === 'has_issues')).toMatchObject({ ok: false, actual: '(missing)' })
 })
 

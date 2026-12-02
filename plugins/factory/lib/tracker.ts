@@ -41,5 +41,5 @@ export interface Tracker {
   // sha: GitHub refuses the merge when the PR head is not this commit.
   merge(pr: number, subject: string, sha: string): Promise<void>
   ensureLabels(labels: Label[]): Promise<void>
-  applyStandard(apply: boolean): Promise<StandardCheck[]>
+  applyStandard(apply: boolean, base: string): Promise<StandardCheck[]>
 }

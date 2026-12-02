@@ -24,6 +24,8 @@ const replies = (head = 'refs/remotes/origin/main'): Reply[] => [
   { argv: ['gh', 'api', 'repos/a/b/private-vulnerability-reporting'], result: { stdout: '{"enabled":true}' } },
   { argv: ['gh', 'api', 'repos/a/b/actions/permissions/workflow'], result: { stdout: '{"default_workflow_permissions":"read","can_approve_pull_request_reviews":true}' } },
   { argv: ['gh', 'api', 'repos/a/b/actions/permissions'], result: { stdout: '{"enabled":true,"sha_pinning_required":true}' } },
+  { argv: ['gh', 'api', 'repos/a/b/rulesets?includes_parents=false'], result: { stdout: '[{"id":7,"name":"factory-base-protection"}]' } },
+  { argv: ['gh', 'api', 'repos/a/b/rulesets/7'], result: { stdout: '{"enforcement":"active","conditions":{"ref_name":{"include":["refs/heads/main"]}},"rules":[{"type":"deletion"},{"type":"non_fast_forward"}]}' } },
   { argv: ['gh', 'api', 'repos/a/b/labels?per_page=100'] },
   { argv: ['gh', 'api', '-X', 'POST'] },
   { argv: ['gh', 'api', 'repos/a/b/issues?labels=factory&state=open&per_page=100'] },
