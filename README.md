@@ -124,7 +124,9 @@ See [Developing the factory with the factory](#developing-the-factory-with-the-f
    advisories at `high` and up. On a green gate the factory pushes the branch
    and opens the PR.
 4. **Review.** The reviewers that fit the change (code, security, ux, ui) run
-   in parallel. A `CHANGES` verdict starts a new build round, up to
+   in parallel. The security reviewer checks the diff against OWASP ASVS 5.0
+   level 1 and 2 (`plugins/factory/asvs.md`) and names the ASVS ID in each
+   finding. A `CHANGES` verdict starts a new build round, up to
    `maxRounds` (default 3).
 5. **Decide.** The approver recommends `APPROVE` (the PR becomes ready) or
    `ESCALATE` (`needs-human`, with a question on the PR). It never merges.

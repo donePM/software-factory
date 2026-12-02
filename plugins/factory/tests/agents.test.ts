@@ -985,3 +985,15 @@ test('run skill describes the queue watch', () => {
   expect(t).toContain('until the operator stops it or the session ends.')
   expect(t).toContain('`/factory:run <n>` ends when its job stops.')
 })
+
+test('security-reviewer checks the diff against the ASVS reference', () => {
+  const t = TEXTS['agents/security-reviewer.md']
+  expect(t).toContain('`<asvs>`: the absolute path of `asvs.md`')
+  expect(t).toContain('`N. [blocker|should|nit] <file>:<line>: problem. ASVS-ID: <id>. Fix: …`')
+  expect(t).toContain('A section that does not apply is `n/a`. It gives no finding.')
+  expect(t).toContain('- `ASVS n/a: <ids>`')
+})
+
+test('pipeline gives the security-reviewer the ASVS reference', () => {
+  expect(TEXTS['pipeline.md']).toContain('Give `factory:security-reviewer` a third line: the absolute path of `asvs.md` next to `pipeline.md`.')
+})

@@ -55,6 +55,7 @@ root as `<root>`. `<jobDir>` is `<root>/.factory/jobs/<n>`. `<roundDir>` is
   `ui`. Start only the routed reviewers.
 - Give each reviewer the `model` from its `## Route` line. For example,
   `- code: sonnet` gives `factory:code-reviewer` the model `sonnet`.
+- Give `factory:security-reviewer` a third line: the absolute path of `asvs.md` next to `pipeline.md`.
 - Give each agent a description with the step and the issue, for example
   `build #42`. Use it to find the job when the notification comes.
 - Give `factory:gate-runner` exactly one line, `<roundDir>`. Never give

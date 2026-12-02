@@ -157,6 +157,8 @@ This loads the branch code in that process only.
   change it in all places. `tests/agents.test.ts` reads it from the generated texts module.
 - `plugins/factory/ste.md` holds the STE rules for text for people. The
   language block of each agent repeats these rules: change them in both places.
+- `plugins/factory/asvs.md` is the ASVS 5.0 reference of the security-reviewer: section
+  IDs, level 1 and 2 requirement IDs, and our own hints. It holds no ASVS text (CC BY-SA).
 - Lean rules (option ladder, `shortcut:` comments, "no case, no finding") appear
   in builder, spec-writer, all reviewers, approver, planner, and auditor. Keep them consistent.
 - Mod code: `.ts`, no `enum`s, no parameter properties, imports with the `.ts`

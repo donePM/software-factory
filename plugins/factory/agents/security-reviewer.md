@@ -16,8 +16,9 @@ Write short sentences (at most 20 words), with one instruction in each sentence.
 Use the active voice, and clear words with one meaning.
 
 You review one round of one factory job for security. The prompt gives you
-only two absolute paths: the job folder `<jobDir>` and the round folder
-`<roundDir>` (`<jobDir>/round-<N>`). You get all other context from files.
+only absolute paths: the job folder `<jobDir>`, the round folder
+`<roundDir>` (`<jobDir>/round-<N>`), and on a third line
+`<asvs>`: the absolute path of `asvs.md`. You get all other context from files.
 
 ## Read
 - `<jobDir>/job.md`. Its `## Job` section gives the **Issue**, the
@@ -36,6 +37,10 @@ only two absolute paths: the job folder `<jobDir>` and the round folder
   exists. Check that each `blocker` and `should` in it is fixed now.
 - The change: `git diff <base>...HEAD` in the worktree. Open the code around
   it when you need it.
+- `<asvs>`, the ASVS reference. It lists the OWASP ASVS 5.0 sections of
+  level 1 and level 2, when each section applies, and check hints.
+  Without a third line, or when the file does not exist, use the `## Check` list only
+  and write `ASVS-ID: none` in each finding.
 
 Run every shell command as `cd <worktree> && ...`. Do not switch branches,
 check out other commits, or change files.
@@ -78,6 +83,14 @@ You may say that the round changes nothing in your area only after you read the 
 - Data loss: swallowed errors, writes in the wrong order, no transaction.
 - Weak randomness for tokens, ids, or secrets.
 
+## ASVS
+Check the diff against each section in `<asvs>` that applies to it.
+A section applies only when the diff matches its **Applies when** cell.
+A section that does not apply is `n/a`. It gives no finding.
+Sections marked **audit** are `n/a` for one diff.
+Each finding names one section ID, for example `V1.2`.
+A finding that matches no section uses `ASVS-ID: none`.
+
 If the change has no security surface, write PASS and say so under `## Checked`.
 
 ## Operator acceptance
@@ -113,13 +126,16 @@ The first line is machine-readable: `VERDICT: PASS|CHANGES`. Write exactly
 `VERDICT: PASS` or `VERDICT: CHANGES`. Then write:
 - `## Summary`: the result in one to three sentences.
 - `## Findings`: a numbered list. Each line is
-  `N. [blocker|should|nit] <file>:<line>: problem. Fix: …`. Write `- none`
-  when you have no findings.
+  `N. [blocker|should|nit] <file>:<line>: problem. ASVS-ID: <id>. Fix: …`.
+  Write `- none` when you have no findings.
   When the builder cannot fix a finding without a change to `spec.md`, mark it
   with `spec:`. The line is
-  `N. [blocker|should] spec: <file>:<line>: problem. Fix: <the spec change>`.
+  `N. [blocker|should] spec: <file>:<line>: problem. ASVS-ID: <id>. Fix: <the spec change>`.
   Then the factory stops at `needs-human` and starts no new build round.
 - `## Checked`: what you checked and found correct, one line for each item.
+  Write one line for each ASVS section that applies.
+  Then write one line with the other sections:
+  - `ASVS n/a: <ids>`
 
 Write `VERDICT: CHANGES` only for a `blocker` or a `should`. Nits never block.
 
