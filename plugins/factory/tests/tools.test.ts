@@ -268,3 +268,11 @@ test('a tool hook that fails answers that the tool may still have run', () => {
   })
   expect(lateAnswer('merge', { kind: 'throw', message: 'worker ended', budget: 1000 }).result).toContain('merge failed (worker ended). It may still have run.')
 })
+
+test('tool gate takes the fastlane round and reads the PR title from fastlane.md', async () => {
+  const ctx = jobCtx({ [`${DIR}/job.md`]: jobMd(), [`${DIR}/fastlane.md`]: 'STATUS: DONE\nTitle: nope\n' })
+  const out = (await gateDef().handler(ctx, { issue: 7, round: 'fastlane' })) as { verdict: string; title?: string }
+  expect(out.verdict).toBe('FAIL')
+  expect(out.title).toContain('type')
+  expect(ctx.files[`${DIR}/fastlane/checks.md`]?.startsWith('VERDICT: FAIL')).toBe(true)
+})

@@ -1029,3 +1029,20 @@ test('config skill asks group by group and writes only after a confirmed diff', 
   expect(steps.slice(0, write).some(s => s.includes('`mcp__factory__config_set`'))).toBe(false)
   for (const s of sentences(body)) expect(s.trim().split(/\s+/).length).toBeLessThanOrEqual(20)
 })
+
+const FASTLANE_DONE = block(['agents/fastlane.md'], 'STATUS: DONE', '- README.md: one word')
+const FASTLANE_COMMIT = block(['agents/fastlane.md'], 'fix(docs): correct a typo', 'Refs: #42')
+const PIPELINE_INTAKE = block(['pipeline.md'], '### intake finished', '### spec-writer finished')
+
+test('fastlane example has the STATUS line and a Conventional Commits title equal to the commit', () => {
+  expect(FASTLANE_DONE.split('\n')[0]).toBe('STATUS: DONE')
+  const title = /^Title: (.+)$/m.exec(FASTLANE_DONE)?.[1]
+  expect(title).toBe(FASTLANE_COMMIT.split('\n')[0])
+  expect(checkMessage(title!)).toBeNull()
+})
+
+test('pipeline sends a fastlane intake to the fastlane agent and its gate', () => {
+  expect(PIPELINE_INTAKE).toContain('`LANE: fastlane`: call\n  `job_advance` with `to: fastlane`. Start `factory:fastlane`.')
+  expect(PIPELINE_INTAKE).toContain('start `factory:gate-runner` with `<jobDir>/fastlane`')
+  expect(TEXTS['agents/gate-runner.md']).toContain('{ "issue": <n>, "round": "fastlane" }')
+})

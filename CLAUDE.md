@@ -32,7 +32,7 @@ Plugin tests have no fs. So tests of agent text import `tests/generated/texts.ts
 which holds the text of each agent, skill, and `pipeline.md` file. The file is committed.
 After a change to one of these files, run the generator and commit its output.
 The gate and CI fail when the file differs from the text files.
-This regeneration rule lives in `agents/builder.md` and is enforced in `agents/code-reviewer.md`: change them together.
+This regeneration rule lives in `agents/builder.md` and `agents/fastlane.md`, and is enforced in `agents/code-reviewer.md`: change them together.
 
 CI (`.github/workflows/checks.yml`) runs the four check commands and the texts check on each PR and
 each push to `main`. It reads the types from `.github/types/claude-code.d.ts`.
@@ -82,7 +82,7 @@ This loads the branch code in that process only.
   `/factory:run` without a number then watches the queue: a session cron
   (`CronCreate`) checks it every 10 minutes until the operator asks to stop
   (`CronDelete`) or the session ends.
-- `plugins/factory/agents/*.md`: `intake`, `spec-writer`, `builder`, the
+- `plugins/factory/agents/*.md`: `intake`, `fastlane`, `spec-writer`, `builder`, the
   `code|security|ux|ui` reviewers, `approver`, `gate-runner`, `merger`,
   `documenter`, `planner`, and `auditor`. The planner reads `<planDir>/idea.md` and writes
   `<planDir>/product.md` with ordered slices. `/factory:plan <idea>` starts it.
@@ -90,6 +90,10 @@ This loads the branch code in that process only.
   section. Only "start" creates the slice issues through `issue_create`.
   The auditor reads the repo, or one folder of it, and writes
   `.factory/audit/audit.md` with ranked findings. `/factory:audit [part]` starts it.
+  An intake with `LANE: fastlane` goes to `fastlane`: the fastlane agent runs only the
+  `## Fastlane plan` and writes `fastlane.md`. The gate runs as round `fastlane`
+  (`<jobDir>/fastlane/checks.md`), and `job_advance` with `to: approved` pushes and opens the PR.
+  No spec and no reviews run. A failure goes to `needs-human`.
   Only the findings that the operator picks become issues through `issue_create`.
   With `docs.target: wiki`, the merge sets `docs`. `job_sync` clones
   the wiki into `<jobDir>/wiki`. The documenter reads it and writes `docs.md` with
@@ -102,7 +106,7 @@ This loads the branch code in that process only.
 - Skills (`/factory:setup|config|add|plan|audit|run|feedback|answer|status|approve|merge|reject|release`) are thin entry points.
   Each passes `${CLAUDE_PLUGIN_ROOT}`.
 - Local working copy: `.factory/jobs/<n>/` (`job.md`, `issue.md`, `intake.md`, `running.md`,
-  `spec.md`, `round-N/`, `decision.md`, `docs.md`) and `.factory/worktrees/<n>/`. Both are
+  `spec.md`, `fastlane.md`, `fastlane/`, `round-N/`, `decision.md`, `docs.md`) and `.factory/worktrees/<n>/`. Both are
   deleted when the job ends. `.factory/plans/<n>/` (`idea.md`, `product.md`)
   holds one plan of `/factory:plan`. It stays. `.factory/config.json` is versioned.
   `.factory/github-log.jsonl` (gitignored) is the delivery queue for GitHub writes: one appended line
@@ -114,7 +118,7 @@ This loads the branch code in that process only.
 
 - The issue is the truth. Job state lives only in the status label. The job
   files are a cache that `job_sync` rebuilds from marker comments
-  (`<!-- factory:intake|spec|round-N|decision|docs -->`).
+  (`<!-- factory:intake|spec|fastlane|round-N|decision|docs -->`).
 - Only the factory tools set status labels, through the transition table in
   `lib/transitions.ts`. It rejects illegal moves and issues with two status labels.
 - Subagent-driven event loop: every agent runs with `run_in_background: true`.
@@ -130,7 +134,7 @@ This loads the branch code in that process only.
   Exception: an operator comment with the `(operator)` mark in `issue.md` can
   accept one named review finding. It never accepts a gate failure or a `## Diff` finding.
 - First lines are machine-read: `DECISION:` (intake, decision), `STATUS:`
-  (spec, build, docs, plan, audit), `VERDICT: PASS|FAIL` (checks), `VERDICT: PASS|CHANGES`
+  (spec, build, fastlane, docs, plan, audit), `VERDICT: PASS|FAIL` (checks), `VERDICT: PASS|CHANGES`
   (reviews). Change the agent, `lib/`, and `pipeline.md` together.
 - WAIT FOR ALL routed review files before the next step. It is a state rule,
   not a wait.

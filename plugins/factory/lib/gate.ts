@@ -27,7 +27,7 @@ export type GateResult = {
 
 const ORDER: StepName[] = ['install', 'format', 'lint', 'typecheck', 'build', 'test', 'audit']
 const STEP_TIMEOUT_MS = 600000
-const ROUND = /^(round-[1-9][0-9]*|merge|setup)$/
+const ROUND = /^(round-[1-9][0-9]*|fastlane|merge|setup)$/
 const RUNNER_FILE = /(^|\/)(Makefile|GNUmakefile|makefile|\.npmrc|justfile|Taskfile\.yml|\.?mise(\.local)?\.toml)$|\.mk$/
 
 // Ignored files that can change what the steps run, and ignored protected paths.
@@ -167,7 +167,7 @@ const cell = (s: string): string => s.replace(/\|/g, '\\|').replace(/\n/g, ' ')
 
 export async function runGate(ctx: Ctx, input: GateInput): Promise<GateResult> {
   if (!ROUND.test(input.round)) {
-    throw new FactoryError('bad-round', `round "${input.round}" is not valid`, 'Use round-<n>, merge or setup.')
+    throw new FactoryError('bad-round', `round "${input.round}" is not valid`, 'Use round-<n>, fastlane, merge or setup.')
   }
   const wt = input.worktree
   const cfg = await loadConfig(ctx)

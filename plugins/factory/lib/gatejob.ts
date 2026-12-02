@@ -40,9 +40,11 @@ export async function gateJob(ctx: Ctx, n: number, round: string): Promise<GateR
   const dir = jobDir(ctx.root, n)
   if (!(await ctx.fs.exists(`${dir}/job.md`))) throw new FactoryError('no-job', `${dir}/job.md does not exist`, NO_JOB)
   const job = await readJob(ctx, n)
-  if (!(await ctx.fs.exists(`${dir}/spec.md`))) throw new FactoryError('no-spec', `${dir}/spec.md does not exist`, 'Run the spec step first.')
-  const title = /^Title:\s*(.+)$/m.exec(await ctx.fs.read(`${dir}/spec.md`))?.[1]?.trim()
-  if (title === undefined) throw new FactoryError('spec-no-title', 'spec.md has no "Title:" line', 'The spec-writer must add a Title line.')
+  // A fastlane job has no spec: its title comes from fastlane.md.
+  const file = !(await ctx.fs.exists(`${dir}/spec.md`)) && (await ctx.fs.exists(`${dir}/fastlane.md`)) ? 'fastlane.md' : 'spec.md'
+  if (!(await ctx.fs.exists(`${dir}/${file}`))) throw new FactoryError('no-spec', `${dir}/spec.md does not exist`, 'Run the spec step first.')
+  const title = /^Title:\s*(.+)$/m.exec(await ctx.fs.read(`${dir}/${file}`))?.[1]?.trim()
+  if (title === undefined) throw new FactoryError('spec-no-title', `${file} has no "Title:" line`, `The ${file === 'spec.md' ? 'spec-writer' : 'fastlane agent'} must add a Title line.`)
   const { baseBranch } = await loadConfig(ctx)
   await checkBase(ctx, job.worktree, job.base, `origin/${baseBranch}`)
   const base = await mergeBase(ctx, job.worktree, baseBranch)

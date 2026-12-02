@@ -136,6 +136,71 @@ test('fastlane posts the intake comment and sets the fastlane state', async () =
   expect(t.states).toEqual(['fastlane'])
 })
 
+const FASTLANE = 'STATUS: DONE\nTitle: fix(docs): correct a typo\n\n## Summary\nCorrected the typo in the README.\n'
+const inFastlane = (files: Record<string, string> = {}, o: Parameters<typeof setup>[3] = {}): Run =>
+  setup('fastlane', { route: {} }, { [`${DIR}/intake.md`]: FAST, [`${DIR}/fastlane.md`]: FASTLANE, ...files }, o)
+
+test('approved from fastlane runs the gate, pushes, opens the PR, and records the reviewed commit', async () => {
+  const { ctx, t } = inFastlane()
+  const r = await jobAdvance(ctx, t, { issue: 7, to: 'approved', from: 'fastlane' })
+  expect(r.state).toBe('approved')
+  expect(ctx.files[`${DIR}/fastlane/checks.md`]!.startsWith('VERDICT: PASS')).toBe(true)
+  expect(ctx.calls).toContainEqual(['git', '-C', WT, 'push', 'origin', `${HEAD}:refs/heads/factory/7`])
+  expect(t.prs).toHaveLength(1)
+  expect(t.prs[0]).toMatchObject({ branch: 'factory/7', base: 'main', title: 'fix(docs): correct a typo', labels: ['factory:pr', 'type:fix'] })
+  expect(t.prs[0]!.body).toContain('Corrected the typo in the README.')
+  const job = await readJob(ctx, 7)
+  expect(job.pr).toBe(12)
+  expect(job.reviewed).toBe(HEAD)
+  expect(t.comments.find(c => c.name === 'intake')!.body).toContain(`- Reviewed: ${HEAD}\n`)
+  expect(t.comments.find(c => c.name === 'fastlane')!.body).toBe(FASTLANE)
+  expect(t.states).toEqual(['approved'])
+})
+
+test('approved from fastlane reuses a passing gate at the same HEAD', async () => {
+  const { ctx, t } = inFastlane()
+  expect((await gateJob(ctx, 7, 'fastlane')).verdict).toBe('PASS')
+  const lints = count(ctx, 'vp', 'lint')
+  await jobAdvance(ctx, t, { issue: 7, to: 'approved' })
+  expect(count(ctx, 'vp', 'lint')).toBe(lints)
+  expect(t.states).toEqual(['approved'])
+})
+
+test('approved from fastlane is refused when fastlane.md is not DONE', async () => {
+  for (const text of ['STATUS: BLOCKED\n\n## Summary\nNo.\n', 'STATUS: DONE\n\n## Summary\nNo title.\n', 'STATUS: DONE\nTitle: typo fix\n']) {
+    const { ctx, t } = inFastlane({ [`${DIR}/fastlane.md`]: text })
+    await expect(jobAdvance(ctx, t, { issue: 7, to: 'approved' })).rejects.toBeDefined()
+    expect(count(ctx, 'git', '-C', WT, 'push')).toBe(0)
+    expect(t.states).toEqual([])
+  }
+  const missing = setup('fastlane', { route: {} }, { [`${DIR}/intake.md`]: FAST })
+  await rejects(jobAdvance(missing.ctx, missing.t, { issue: 7, to: 'approved' }), 'fastlane-not-done')
+})
+
+test('approved from fastlane is refused when the gate is not green', async () => {
+  const { ctx, t } = inFastlane({}, { replies: [{ argv: ['vp', 'lint'], result: { exitCode: 1 } }] })
+  await expect(jobAdvance(ctx, t, { issue: 7, to: 'approved' })).rejects.toMatchObject({
+    code: 'gate-not-green', message: `The gate is FAIL. See ${DIR}/fastlane/checks.md.`,
+  })
+  expect(count(ctx, 'git', '-C', WT, 'push')).toBe(0)
+  expect(t.states).toEqual([])
+})
+
+test('approved from fastlane gives autoMerge with merge.auto on', async () => {
+  const base = defaultConfig('u', 'main', [{ id: 'node', path: '.' }])
+  const cfg = JSON.stringify({ ...base, merge: { ...base.merge, auto: true } })
+  const { ctx, t } = inFastlane({ '/repo/.factory/config.json': cfg })
+  expect((await jobAdvance(ctx, t, { issue: 7, to: 'approved' })).autoMerge).toBe(true)
+})
+
+test('needs-human from fastlane needs a reason', async () => {
+  const bare = inFastlane()
+  await rejects(jobAdvance(bare.ctx, bare.t, { issue: 7, to: 'needs-human' }), 'reason-required')
+  const { ctx, t } = inFastlane()
+  expect((await jobAdvance(ctx, t, { issue: 7, to: 'needs-human', reason: 'fastlane gate failed' })).state).toBe('needs-human')
+  expect(t.posts).toEqual(['Factory stopped: fastlane gate failed'])
+})
+
 test('spec writes the route into job.md and the intake comment', async () => {
   const { ctx, t } = setup('intake', { route: {} })
   const r = await jobAdvance(ctx, t, { issue: 7, to: 'spec' })

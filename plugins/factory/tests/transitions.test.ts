@@ -42,10 +42,11 @@ test('intake may go to fastlane', () => {
 
 test('transitions without a forward path are rejected', () => {
   expect(canTransition('fastlane', 'spec')).toBe(false)
+  expect(canTransition('fastlane', 'build')).toBe(false)
   expect(canTransition('approved', 'docs')).toBe(false)
   expect(canTransition('needs-design', 'spec')).toBe(false)
   expect(TRANSITIONS['needs-design']).toEqual([])
-  expect(TRANSITIONS.fastlane).toEqual(['needs-human'])
+  expect(TRANSITIONS.fastlane).toEqual(['approved', 'needs-human'])
 })
 
 test('docs leads to done or needs-human', () => {

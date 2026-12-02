@@ -44,9 +44,11 @@ root as `<root>`. `<jobDir>` is `<root>/.factory/jobs/<n>`. `<roundDir>` is
 | Step | Agent | Spawn prompt | Output file |
 |---|---|---|---|
 | intake | `factory:intake` | `<jobDir>` | `<jobDir>/intake.md` |
+| fastlane | `factory:fastlane` | `<jobDir>` | `<jobDir>/fastlane.md` |
 | spec | `factory:spec-writer` | `<jobDir>` | `<jobDir>/spec.md` |
 | build | `factory:builder` | `<jobDir>` `<roundDir>` | `<roundDir>/build.md` |
 | gate | `factory:gate-runner` | `<roundDir>` | `<roundDir>/checks.md` |
+| fastlane gate | `factory:gate-runner` | `<jobDir>/fastlane` | `<jobDir>/fastlane/checks.md` |
 | review | `factory:<r>-reviewer` | `<jobDir>` `<roundDir>` | `<roundDir>/review-<r>.md` |
 | decision | `factory:approver` | `<jobDir>` `<roundDir>` | `<jobDir>/decision.md` |
 | docs | `factory:documenter` | `<jobDir>` | `<jobDir>/docs.md` |
@@ -58,8 +60,8 @@ root as `<root>`. `<jobDir>` is `<root>/.factory/jobs/<n>`. `<roundDir>` is
 - Give `factory:security-reviewer` a third line: the absolute path of `asvs.md` next to `pipeline.md`.
 - Give each agent a description with the step and the issue, for example
   `build #42`. Use it to find the job when the notification comes.
-- Give `factory:gate-runner` exactly one line, `<roundDir>`. Never give
-  `<jobDir>` alone. The prompt has no other text. Example:
+- Give `factory:gate-runner` exactly one line, `<roundDir>`. In the state
+  `fastlane`, the line is `<jobDir>/fastlane`. Never give `<jobDir>` alone. The prompt has no other text. Example:
   ```
   /repo/.factory/jobs/42/round-2
   ```
@@ -114,6 +116,8 @@ Resume table, by the status label of the job:
 | State | Missing file | Start |
 |---|---|---|
 | `intake` | `intake.md` | `factory:intake` |
+| `fastlane` | `fastlane.md` | `factory:fastlane` |
+| `fastlane` | `<jobDir>/fastlane/checks.md` | `factory:gate-runner` |
 | `spec` | `spec.md` | `factory:spec-writer` |
 | `build` | `<roundDir>/build.md` | `factory:builder` |
 | `build` | `<roundDir>/checks.md` | `factory:gate-runner` |
@@ -138,7 +142,8 @@ Run only issue `<n>`. Skip steps 4 and 5 for other issues.
   <!-- shortcut: only the merge session starts this round, upgrade when a run session must watch for new rounds -->
 - `<n>` is `needs-human`, with or without a PR: the human fixed the cause or
   answered in the issue. Call `job_sync`. When `job_sync` gives round 0, call
-  `job_advance` with `to: spec` and start `factory:spec-writer`. Else when it
+  `job_advance` with `to: spec` and start `factory:spec-writer`. A stopped
+  fastlane job has round 0, so it goes to the regular process. Else when it
   gives `specChanged: true`, call `job_advance` with `to: build`. Else when it
   gives `specAsked: true`, call `job_advance` with `to: spec` and start
   `factory:spec-writer`. Else call `job_advance` with `to: build`.
@@ -158,8 +163,10 @@ Then compare its `state` with the step of the agent that finished:
 | Agent | State |
 |---|---|
 | `factory:intake` | `intake` |
+| `factory:fastlane` | `fastlane` |
 | `factory:spec-writer` | `spec` |
-| `factory:builder`, `factory:gate-runner` | `build` |
+| `factory:builder` | `build` |
+| `factory:gate-runner` | `build` or `fastlane` |
 | a reviewer, `factory:approver` | `review` |
 | `factory:documenter` | `docs` |
 
@@ -175,10 +182,18 @@ If `job_sync` returns `specChanged: true`, a human changed the spec:
 
 ### intake finished
 Read the first line of `intake.md`.
+- `DECISION: ACCEPT` and the fourth line is `LANE: fastlane`: call
+  `job_advance` with `to: fastlane`. Start `factory:fastlane`.
 - `DECISION: ACCEPT`: call `job_advance` with `to: spec`. Start
   `factory:spec-writer`.
 - `DECISION: NEEDS-INFO`: call `job_advance` with `to: needs-info`.
 - `DECISION: REJECT`: call `job_advance` with `to: rejected`.
+
+### fastlane finished
+Read the first line of `fastlane.md`.
+- `STATUS: DONE`: start `factory:gate-runner` with `<jobDir>/fastlane`.
+- `STATUS: BLOCKED`: call `job_advance` with `to: needs-human` and the reason
+  from its `## Summary`.
 
 ### spec-writer finished
 Read the first line of `spec.md`.
@@ -203,6 +218,14 @@ remembered count, or the agent reports a tool error: the gate did not run.
   <!-- shortcut: the retry count is lost on a restart, upgrade when restarts cause loops -->
 - Again after the retry: call `job_advance` with `to: needs-human`. Use the
   reason `gate did not run in round <N>: <error text>`.
+
+In the state `fastlane`, read the first line of `<jobDir>/fastlane/checks.md`.
+A fastlane job never goes back to a builder.
+- `VERDICT: PASS`: call `job_advance` with `to: approved`. It pushes, opens the
+  PR, and reuses the result of the gate-runner at the same HEAD. Then follow the
+  last part of "approver finished", from "The result has `autoMerge: true`".
+- `VERDICT: FAIL`: call `job_advance` with `to: needs-human` and the reason
+  `fastlane gate failed: <names of the failed steps>`.
 
 Else read the first line of `<roundDir>/checks.md`.
 - `VERDICT: PASS`: call `job_advance` with `to: review`. It reuses the
@@ -295,7 +318,7 @@ Then call `status` and show its text.
 
 ## Free slots
 
-When a job leaves the running states (`intake`, `spec`, `build`, `review`, `docs`),
+When a job leaves the running states (`intake`, `fastlane`, `spec`, `build`, `review`, `docs`),
 call `queue`. For each job in `next`, up to `slots`, do Start step 5. A job
 with `unblocked: true` gets the `needs-human` case of `/factory:run <n>`, never
 `job_create`. With a non-empty `heldBy` and an empty `next`, call `status` and

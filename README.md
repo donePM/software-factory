@@ -11,6 +11,10 @@ flowchart TD
   IN -- "NEEDS-INFO" --> Q(["author answers"])
   Q --> IN
   IN -- "ACCEPT" --> S["spec-writer"]
+  IN -- "ACCEPT<br/>fastlane" --> F["fastlane<br/><i>runs the plan</i>"]
+  F --> FG{"gate"}
+  FG -- "PASS<br/>push, open PR" --> AP
+  FG -- "FAIL" --> H
   S --> B["builder<br/><i>own worktree</i>"]
   B --> G{"gate"}
   G -- "FAIL" --> B
@@ -119,6 +123,12 @@ See [Developing the factory with the factory](#developing-the-factory-with-the-f
    intake agent accepts the issue, asks the author questions (`needs-info`),
    or rejects it. The spec writer writes testable acceptance criteria. The
    builder works test-first in `.factory/worktrees/<n>` on branch `factory/<n>`.
+   For a very small low-risk job (a typo, a version bump, one constant), the
+   intake writes `LANE: fastlane` and a `## Fastlane plan`. Then the fastlane
+   agent runs only this plan and commits. No spec and no reviews run. On a
+   green gate the factory pushes, opens the PR, and sets `approved`. When the
+   plan or the gate fails, the job goes to `needs-human`, and `/factory:run <n>`
+   then starts the regular process.
 3. **Gate.** The gate runs the stack steps (format, lint, types, tests), the
    Conventional Commits check, and the protected-path check. It always uses
    the config and plugin of your main checkout, never the branch. For node,
@@ -170,7 +180,7 @@ comments from the issue author and from you reach them.
 .factory/
   .gitignore                 # ignores all but config.json and checks.local.ts
   config.json                # tracker, base branch, concurrency, maxRounds, language, docs, protectedPaths, checks (tracked)
-  jobs/<n>/                  # working copy: job.md, issue.md, intake.md, spec.md, round-N/, decision.md, docs.md
+  jobs/<n>/                  # working copy: job.md, issue.md, intake.md, spec.md, fastlane.md, fastlane/, round-N/, decision.md, docs.md
   worktrees/<n>/             # one worktree per job, branch factory/<n>
   gate/setup/                # result of the setup gate check
 ```
@@ -240,7 +250,7 @@ plugins/factory/
   .claude-plugin/plugin.json
   pipeline.md                # the main session's event loop, read by /factory:run
   skills/{setup,config,add,plan,audit,run,feedback,answer,status,approve,merge,reject}/SKILL.md
-  agents/*.md                # intake, spec-writer, builder, 4 reviewers, approver, gate-runner, merger, documenter, planner, auditor
+  agents/*.md                # intake, fastlane, spec-writer, builder, 4 reviewers, approver, gate-runner, merger, documenter, planner, auditor
   hooks/tools.ts             # registers the mcp__factory__* tools
   lib/                       # tool logic, stacks, config migrations
   tests/                     # claude plugin test plugins/factory

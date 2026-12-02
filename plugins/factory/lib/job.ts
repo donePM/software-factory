@@ -213,6 +213,11 @@ export async function jobSync(ctx: Ctx, t: Tracker, n: number): Promise<SyncResu
       await ctx.fs.write(`${dir}/spec.md`, stripMarker(spec.body))
       rebuilt.push('spec.md')
     }
+    const fastlane = findMarked(ticket.comments, 'fastlane', operator)
+    if (fastlane !== undefined) {
+      await ctx.fs.write(`${dir}/fastlane.md`, stripMarker(fastlane.body))
+      rebuilt.push('fastlane.md')
+    }
     // A decision from another round (or with no round) is stale: the approver must decide again.
     const decision = /^Round: ([0-9]+)\r?\n\r?\n/.exec(stripMarker(findMarked(ticket.comments, 'decision', operator)?.body ?? ''))
     if (decision !== null && Number(decision[1]) === round) {
@@ -249,7 +254,7 @@ export async function jobSync(ctx: Ctx, t: Tracker, n: number): Promise<SyncResu
     await writeJob(ctx, job)
     specChanged = true
   }
-  const attempts = countAttempts(await readIfExists(ctx, `${roundOf(job)}/checks.log`))
+  const attempts = countAttempts(await readIfExists(ctx, `${state === 'fastlane' ? `${dir}/fastlane` : roundOf(job)}/checks.log`))
   return { job, state, rebuilt, specChanged, specAsked: specAsked(ticket, operator, job.round), attempts }
 }
 
@@ -446,6 +451,7 @@ export async function jobAdvance(ctx: Ctx, t: Tracker, input: AdvanceInput): Pro
   if (to === 'done') return advanceDocs(ctx, t, job, ticket)
   if (to === 'build') return advanceBuild(ctx, t, job, from, await specMoved(t, ticket, job))
   if (to === 'review') return advanceReview(ctx, t, job)
+  if (to === 'approved' && from === 'fastlane') return advanceFastlane(ctx, t, job)
   if (to === 'needs-human' && from !== 'review') throw new FactoryError('reason-required', 'A move to needs-human outside review needs a reason.', 'Give a reason.')
   if (to === 'approved' && (await specMoved(t, ticket, job))) {
     throw new FactoryError('spec-changed', 'the spec changed after this round started', 'Call job_advance with to: build. Then start a new builder.')
@@ -515,7 +521,6 @@ async function advanceBuild(ctx: Ctx, t: Tracker, old: Job, from: State | null, 
 }
 
 async function advanceReview(ctx: Ctx, t: Tracker, old: Job): Promise<AdvanceResult> {
-  const n = old.issue
   if (old.round < 1) throw new FactoryError('bad-round', 'job.md Round is 0, no build ran', 'Advance to build first.')
   const roundDir = roundOf(old)
   const spec = await readRequired(ctx, `${old.jobDir}/spec.md`, 'no-spec', 'Run the spec step first.')
@@ -524,13 +529,21 @@ async function advanceReview(ctx: Ctx, t: Tracker, old: Job): Promise<AdvanceRes
   if ((build.split(/\r\n|\r|\n/, 1)[0] ?? '').trimEnd() !== 'STATUS: DONE') {
     throw new FactoryError('build-incomplete', 'build.md must start with "STATUS: DONE"', 'The builder must finish first.')
   }
+  const job = await publish(ctx, t, old, `round-${old.round}`, title, build)
+  await moveJob(t, job, 'review')
+  return done(job, 'review', { reviewers: Object.keys(job.route) as Reviewer[] })
+}
+
+// Gate, push and PR of a job round. Returns the job with the PR, the reviewed commit and the new Base.
+async function publish(ctx: Ctx, t: Tracker, old: Job, round: string, title: string, report: string): Promise<Job> {
+  const n = old.issue
   // checks.md can be written by agents: run the gate here, through the gate tool's own path.
   const head = async (): Promise<string> => (await must(ctx, ['git', '-C', old.worktree, 'rev-parse', 'HEAD']))
   const sha = await head()
   // gate-runner usually ran the gate at this HEAD already: run it again only when it did not pass here.
-  if (passedAt(ctx, n, `round-${old.round}`) !== sha) {
-    const gate = await gateJob(ctx, n, `round-${old.round}`)
-    if (gate.verdict !== 'PASS') throw new FactoryError('gate-not-green', `The gate is ${gate.verdict}. See ${roundDir}/checks.md.`, 'Fix the failures. Then run the gate again.')
+  if (passedAt(ctx, n, round) !== sha) {
+    const gate = await gateJob(ctx, n, round)
+    if (gate.verdict !== 'PASS') throw new FactoryError('gate-not-green', `The gate is ${gate.verdict}. See ${old.jobDir}/${round}/checks.md.`, 'Fix the failures. Then run the gate again.')
     if ((await head()) !== sha) throw new FactoryError('gate-not-green', 'HEAD moved during the gate', 'Run the gate again.')
   }
   await must(ctx, ['git', '-C', old.worktree, 'push', 'origin', `${sha}:refs/heads/${old.branch}`])
@@ -541,7 +554,7 @@ async function advanceReview(ctx: Ctx, t: Tracker, old: Job): Promise<AdvanceRes
     if (pr === null) {
       const kind = typeOf(title)!
       const labels = ['factory:pr', `type:${kind.type}`, ...(kind.breaking ? ['type:breaking'] : [])]
-      const summary = inert((lastSection(build, 'Summary') ?? '').trim())
+      const summary = inert((lastSection(report, 'Summary') ?? '').trim())
       pr = (await t.openPr(old.branch, old.baseBranch, title, `Closes #${n}\n\n## Summary\n\n${summary}\n`, labels)).number
     }
     job = { ...old, pr }
@@ -552,8 +565,23 @@ async function advanceReview(ctx: Ctx, t: Tracker, old: Job): Promise<AdvanceRes
   // The comment first: job.md must not be ahead of the ticket when the upsert fails.
   await t.upsertComment(n, 'intake', intakeComment(job, await readRequired(ctx, `${job.jobDir}/intake.md`, 'no-intake', 'Run the intake step first.')))
   await writeJob(ctx, job)
-  await moveJob(t, job, 'review')
-  return done(job, 'review', { reviewers: Object.keys(job.route) as Reviewer[] })
+  return job
+}
+
+// No spec and no reviews: the gate on the fastlane commit decides, and the human approves the PR as always.
+async function advanceFastlane(ctx: Ctx, t: Tracker, old: Job): Promise<AdvanceResult> {
+  const fix = 'The fastlane agent must write fastlane.md with "STATUS: DONE" and a Title line.'
+  const text = await readRequired(ctx, `${old.jobDir}/fastlane.md`, 'fastlane-not-done', fix)
+  if (firstLine(text).trimEnd() !== 'STATUS: DONE') throw new FactoryError('fastlane-not-done', 'fastlane.md must start with "STATUS: DONE"', fix)
+  const title = /^Title:\s*(.+)$/m.exec(text)?.[1]?.trim()
+  if (title === undefined) throw new FactoryError('fastlane-not-done', 'fastlane.md has no "Title:" line', fix)
+  const problem = checkMessage(title)
+  if (problem !== null) throw new FactoryError('bad-title', `fastlane title "${title}": ${problem}`, 'Use a Conventional Commits title.')
+  const job = await publish(ctx, t, old, 'fastlane', title, text)
+  await t.upsertComment(job.issue, 'fastlane', text)
+  await moveJob(t, job, 'approved')
+  const autoMerge = (await loadConfig(ctx)).merge.auto === true
+  return done(job, 'approved', autoMerge ? { autoMerge } : {})
 }
 
 async function advanceDecision(ctx: Ctx, t: Tracker, job: Job, to: State): Promise<AdvanceResult> {

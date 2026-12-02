@@ -139,7 +139,7 @@ export const TOOLS: ToolDef[] = [
       'Run the stack steps, the Conventional Commits check and the protected-path check. Writes checks.md. Runs up to 600 s per step: only gate-runner and merge call it.',
     inputSchema: {
       type: 'object',
-      properties: { issue: { type: 'integer', minimum: 1 }, round: { type: 'string', pattern: '^(round-[1-9][0-9]*|merge|setup)$' } },
+      properties: { issue: { type: 'integer', minimum: 1 }, round: { type: 'string', pattern: '^(round-[1-9][0-9]*|fastlane|merge|setup)$' } },
       additionalProperties: false,
     },
     handler: (ctx, input) => gateTool(ctx, input),
@@ -308,8 +308,8 @@ export const TOOLS: ToolDef[] = [
 
 async function gateTool(ctx: Ctx, input: { issue?: unknown; round?: string }): Promise<unknown> {
   const round = input.round ?? 'setup'
-  if (!/^(round-[1-9][0-9]*|merge|setup)$/.test(round)) {
-    throw new FactoryError('bad-round', `round "${round}" is not valid`, 'Use round-<n>, merge or setup.')
+  if (!/^(round-[1-9][0-9]*|fastlane|merge|setup)$/.test(round)) {
+    throw new FactoryError('bad-round', `round "${round}" is not valid`, 'Use round-<n>, fastlane, merge or setup.')
   }
   if (input.issue === undefined) return runGate(ctx, { worktree: ctx.root, round })
   return gateJob(ctx, issueOf(input), round)

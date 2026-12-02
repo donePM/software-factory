@@ -527,6 +527,23 @@ test('jobSync returns the gate attempt count of the current round', async () => 
   expect((await jobSync(none, tracker(T(['factory:build'])), 7)).attempts).toBe(0)
 })
 
+test('jobSync counts the gate attempts of the fastlane gate in the fastlane state', async () => {
+  const files = { ...restoreFiles(), [`${DIR}/job.md`]: renderJob({ ...J, round: 0, pr: null, reviewed: null, route: {} }), [WT]: '' }
+  const ctx = fakeCtx({ files: { ...files, [`${DIR}/fastlane/checks.log`]: '## Attempt 1\n\nout\n\n' } })
+  expect((await jobSync(ctx, tracker(T(['factory:fastlane'])), 7)).attempts).toBe(1)
+})
+
+test('jobSync rebuilds fastlane.md from the fastlane comment', async () => {
+  const text = 'STATUS: DONE\nTitle: fix: correct a typo\n\n## Summary\nDone.\n'
+  const ctx = fakeCtx({ files: { ...CFG, [WT]: '' } })
+  const r = await jobSync(ctx, tracker(T(['factory:approved'], [C(1, 'op', withMarker('fastlane', text))])), 7)
+  expect(ctx.files[`${DIR}/fastlane.md`]).toBe(text)
+  expect(r.rebuilt).toContain('fastlane.md')
+  const other = fakeCtx({ files: { ...CFG, [WT]: '' } })
+  await jobSync(other, tracker(T(['factory:approved'], [C(1, 'mallory', withMarker('fastlane', text))])), 7)
+  expect(other.files[`${DIR}/fastlane.md`]).toBeUndefined()
+})
+
 const PLUGIN_CFG = {
   '/repo/.factory/config.json': JSON.stringify(defaultConfig('u', 'main', [
     { id: 'claude-plugin', path: 'plugins/p' }, { id: 'claude-plugin', path: '.' }, { id: 'node', path: 'web' },

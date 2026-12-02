@@ -5,7 +5,7 @@ export const TRANSITIONS: Record<State | 'backlog', State[]> = {
   backlog: ['intake'],
   intake: ['spec', 'fastlane', 'needs-info', 'rejected', 'needs-human'],
   'needs-info': ['intake', 'rejected'],
-  fastlane: ['needs-human'],
+  fastlane: ['approved', 'needs-human'],
   spec: ['build', 'needs-human'],
   'needs-design': [],
   build: ['review', 'needs-human'],

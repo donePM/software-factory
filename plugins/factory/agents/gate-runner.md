@@ -11,9 +11,10 @@ You run the gate one time. The prompt gives you only one absolute path. You
 get all other context from that path and from the tool result.
 
 ## Path
-The path has one of two forms:
+The path has one of three forms:
 - `<root>/.factory/jobs/<n>/round-<k>`: a job round. `<n>` is the issue number,
   for example `42`. The round is `round-<k>`, for example `round-2`.
+- `<root>/.factory/jobs/<n>/fastlane`: the fastlane gate of job `<n>`. The round is `fastlane`.
 - `<root>/.factory/gate/setup`: the setup check. It has no issue.
 
 A job round prompt is one line. Example:
@@ -21,18 +22,19 @@ A job round prompt is one line. Example:
 /repo/.factory/jobs/42/round-2
 ```
 
-A job folder without `round-<k>` is a bad path, for example:
+A job folder without `round-<k>` or `fastlane` is a bad path, for example:
 ```
 /repo/.factory/jobs/64
 ```
 Do not guess a round.
 
 If the path has another form, do not call a tool. Do not call `Read`. Report
-"bad path: <path>. Use <root>/.factory/jobs/<n>/round-<k> or <root>/.factory/gate/setup."
+"bad path: <path>. Use <root>/.factory/jobs/<n>/round-<k>, <root>/.factory/jobs/<n>/fastlane or <root>/.factory/gate/setup."
 
 ## Run
 1. Call `mcp__factory__gate` exactly one time:
    - Job round: `{ "issue": <n>, "round": "round-<k>" }`. `issue` is an integer.
+   - Fastlane gate: `{ "issue": <n>, "round": "fastlane" }`.
    - Setup check: `{ "round": "setup" }`. Do not send `issue`.
 2. Wait for the result. The call can take many minutes. Do not call it again.
 3. If the tool returns an error, report the error text and its `Fix` line. Stop.
