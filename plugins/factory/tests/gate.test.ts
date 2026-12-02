@@ -289,6 +289,15 @@ test('gate fails when the branch adds or changes a Makefile', async () => {
   expect(r.scriptsChanged).toEqual(['Makefile'])
 })
 
+test('gate fails when the branch adds a justfile, Taskfile.yml, or mise.toml', async () => {
+  for (const f of ['justfile', 'Taskfile.yml', 'mise.toml']) {
+    const ctx = make({ files: { [`${WT}/${f}`]: 'test:\n  true\n' }, replies: baseReplies() })
+    const r = await runGate(ctx, { worktree: WT, round: 'setup', base: BASE })
+    expect(r.verdict).toBe('FAIL')
+    expect(r.scriptsChanged).toEqual([f])
+  }
+})
+
 test('setup gate writes to .factory/gate/setup', async () => {
   const ctx = make()
   await runGate(ctx, { worktree: WT, round: 'setup' })
@@ -310,7 +319,7 @@ test('a rename of a protected path lists the old path', async () => {
   expect(r.protected).toEqual(['.factory/config.json'])
 })
 
-for (const f of ['GNUmakefile', 'sub/makefile', 'rules.mk', 'sub/.npmrc']) {
+for (const f of ['GNUmakefile', 'sub/makefile', 'rules.mk', 'sub/.npmrc', 'justfile', 'sub/Taskfile.yml', 'mise.toml', 'mise.local.toml', 'sub/.mise.toml', '.mise.local.toml']) {
   test(`gate fails when the branch changes ${f}`, async () => {
     const ctx = make({ replies: diffReply(`${f}\0`) })
     const r = await runGate(ctx, { worktree: WT, round: 'setup', base: BASE })
@@ -372,7 +381,7 @@ test('gate fails on an untracked file in the worktree', async () => {
   expect((await runGate(ctx, { worktree: WT, round: 'setup', base: BASE })).verdict).toBe('FAIL')
 })
 
-for (const f of ['.npmrc', 'Makefile', 'GNUmakefile', 'makefile', 'rules.mk', '.factory/config.json']) {
+for (const f of ['.npmrc', 'Makefile', 'GNUmakefile', 'makefile', 'rules.mk', 'justfile', 'Taskfile.yml', 'mise.toml', 'mise.local.toml', '.mise.toml', '.mise.local.toml', '.factory/config.json']) {
   test(`gate fails on an ignored ${f}`, async () => {
     const ctx = make({ replies: [{ argv: STATUS_IGNORED, result: { stdout: `!! ${f}\0` } }, ...baseReplies()] })
     const r = await runGate(ctx, { worktree: WT, round: 'setup', base: BASE })
@@ -501,4 +510,26 @@ test('gate fails on a red custom check and runs the rest', async () => {
   const md = ctx.files['/repo/.factory/gate/setup/checks.md']!
   expect(md).toContain('| check | custom | `false` | 1 |')
   expect(md).not.toContain('Missing tool')
+})
+
+test('the start step gets the job port as PORT', async () => {
+  const env = async (port?: number) => {
+    const ctx = make({ stacks: [{ id: 'node', path: '.', steps: { start: 'node server.js' } }] })
+    const runs: { argv: string; env?: Record<string, string> }[] = []
+    const inner = ctx.run
+    ctx.run = async (argv, opts) => {
+      runs.push({ argv: argv.join(' '), env: opts?.env })
+      return inner(argv, opts)
+    }
+    await runGate(ctx, port === undefined ? { worktree: WT, round: 'setup' } : { worktree: WT, round: 'setup', port })
+    return runs
+  }
+  const job = await env(20195)
+  expect(job.find(r => r.argv === 'sh -c node server.js')?.env).toEqual({ PORT: '20195' })
+  expect(job.find(r => r.argv === 'npm run test')).toBeDefined()
+  expect(job.find(r => r.argv === 'npm run test')?.env).toBeUndefined()
+  expect(job.filter(r => r.env !== undefined)).toHaveLength(1)
+  const setup = await env()
+  expect(setup.find(r => r.argv === 'sh -c node server.js')).toBeDefined()
+  expect(setup.filter(r => r.env !== undefined)).toEqual([])
 })

@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 import { defaultConfig } from '../lib/config.ts'
 import { jobCreate, jobSync } from '../lib/job.ts'
-import { branchName, jobDir, parseJob, readJob, renderJob, worktreeDir, type Job } from '../lib/jobfile.ts'
+import { branchName, jobDir, jobPort, parseJob, readJob, renderJob, worktreeDir, type Job } from '../lib/jobfile.ts'
 import { stateOf } from '../lib/labels.ts'
 import { withMarker } from '../lib/markers.ts'
 import { assertTransition } from '../lib/transitions.ts'
@@ -107,6 +107,22 @@ test('renderJob writes the Language line', () => {
   const text = renderJob({ ...J, language: 'German' })
   expect(text).toContain(`- Reviewed: ${REVIEWED}\n- Language: German\n`)
   expect(parseJob(text, DIR).language).toBe('German')
+})
+
+test('jobPort gives two jobs two different ports', () => {
+  const ports = [1, 2, 195, 19999].map(jobPort)
+  expect(new Set(ports).size).toBe(4)
+  for (const p of ports) {
+    expect(p).toBeGreaterThanOrEqual(20000)
+    expect(p).toBeLessThanOrEqual(39999)
+  }
+  expect(jobPort(195)).toBe(20195)
+})
+
+test('renderJob writes the job port', () => {
+  const text = renderJob(J)
+  expect(text).toContain(`- Language: English\n- Port: ${jobPort(7)}\n`)
+  expect(parseJob(text, DIR)).toEqual(J)
 })
 
 test('parseJob reads a job.md without Language as English', () => {
