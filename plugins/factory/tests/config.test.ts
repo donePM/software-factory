@@ -141,6 +141,16 @@ test('loads a config without docs', async () => {
   expect(CONFIG_VERSION).toBe(1)
 })
 
+test('validateConfig checks queue.hold', () => {
+  const c = defaultConfig(url, 'main', [])
+  expect(validateConfig(c)).toEqual([])
+  expect(validateConfig({ ...c, queue: { hold: true } })).toEqual([])
+  expect(validateConfig({ ...c, queue: { hold: false } })).toEqual([])
+  expect(validateConfig({ ...c, queue: {} })).toEqual([])
+  for (const queue of ['no', 1, null, []]) expect(validateConfig({ ...c, queue })).toEqual(['queue must be an object'])
+  for (const hold of ['no', 0]) expect(validateConfig({ ...c, queue: { hold } })).toEqual(['queue.hold must be a boolean'])
+})
+
 test('validateConfig checks the custom checks', () => {
   const c = defaultConfig(url, 'main', [])
   expect(c).not.toHaveProperty('checks')

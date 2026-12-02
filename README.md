@@ -112,7 +112,8 @@ See [Developing the factory with the factory](#developing-the-factory-with-the-f
    A job in `approved` or `needs-human` holds new issues. `queue` names these jobs in `heldBy`,
    and `/factory:status` shows their next human step. When you comment in a `needs-human` issue
    after the stop, or change its spec, the job is unblocked. Then it gets the next free slot.
-   `/factory:run <n>` still starts issue `n`. The
+   `/factory:run <n>` still starts issue `n`. Set `queue.hold: false` in
+   `.factory/config.json` to start new issues while these jobs wait. The
    intake agent accepts the issue, asks the author questions (`needs-info`),
    or rejects it. The spec writer writes testable acceptance criteria. The
    builder works test-first in `.factory/worktrees/<n>` on branch `factory/<n>`.
