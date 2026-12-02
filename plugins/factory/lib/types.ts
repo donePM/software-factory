@@ -43,6 +43,8 @@ export type Ticket = {
   stateReason?: string
 }
 export type Pr = { number: number; url: string }
+// A PR from someone else that is a ticket. fork: the head branch is not in this repo.
+export type PrInfo = { author: string; fork: boolean; headRef: string; headSha: string; ci: 'success' | 'failure' | 'pending' | 'none'; diff: string }
 export type PrState = {
   number: number
   state: 'OPEN' | 'CLOSED' | 'MERGED'

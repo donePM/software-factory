@@ -30,6 +30,8 @@ export type Config = {
   fastlane?: { maxFiles?: number; maxLines?: number }
   // The design rounds of a ui-new job before it goes to the human.
   design?: { maxRounds?: number }
+  // Logins whose fork PRs run on this machine.
+  trustedBots?: string[]
 }
 
 // Sets a dotted key. Creates the missing parent objects, so the key order follows the schema.

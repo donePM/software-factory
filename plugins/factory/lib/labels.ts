@@ -13,6 +13,11 @@ export function statusLabel(s: State): string {
   return `factory:${s}`
 }
 
+// The factory opens its own PRs with factory:pr. Another PR with the factory label is a ticket.
+export function isTicket(t: { kind: 'issue' | 'pr'; labels: string[] }): boolean {
+  return t.kind === 'issue' || !t.labels.includes('factory:pr')
+}
+
 export function stateOf(labels: string[]): State | null | 'conflict' {
   const found = STATUS.filter(s => labels.includes(statusLabel(s)))
   if (found.length > 1) return 'conflict'

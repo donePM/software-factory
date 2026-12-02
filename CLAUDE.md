@@ -70,7 +70,9 @@ This loads the branch code in that process only.
 
 - GitHub issues are the work queue. `/factory:add` turns free text into issues
   with the `factory` label. One `factory:<state>` label per issue is the job
-  state.
+  state. A PR from someone else with `factory` is a ticket too (status labels on the PR,
+  worktree from the PR head); a fork PR runs locally only for `trustedBots`. The factory's
+  own PRs carry only `factory:pr`.
 - Tools: `plugins/factory/lib/*.ts` hold the logic and get a `Ctx` (run, fs,
   root, now). `hooks/tools.ts` is the only file that knows `$`: it registers each
   tool as `mcp__factory__<name>` (`isDeferred: false`) and maps a `FactoryError`

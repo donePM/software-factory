@@ -20,6 +20,7 @@ export type ConfigEntry = {
   check?: (v: unknown) => string[]
 }
 
+export const TRUSTED_BOTS: readonly string[] = ['dependabot[bot]', 'renovate[bot]']
 const MODELS: readonly string[] = ['haiku', 'sonnet', 'opus', 'fable']
 const REVIEWERS: readonly string[] = ['code', 'security', 'ux', 'ui']
 const STEPS: readonly string[] = ['install', 'format', 'lint', 'typecheck', 'build', 'test', 'audit', 'start']
@@ -378,6 +379,15 @@ export const CONFIG_SCHEMA: readonly ConfigEntry[] = [
     transform: false,
     optional: true,
     check: v => fail(!posInt(v), 'design.maxRounds must be an integer of 1 or more'),
+  },
+  {
+    key: 'trustedBots',
+    type: 'array',
+    description: 'Logins whose PRs from a fork the factory runs on this machine. It never runs another fork PR.',
+    default: TRUSTED_BOTS,
+    transform: false,
+    optional: true,
+    check: v => fail(!isStrings(v) || v.includes(''), 'trustedBots must be an array of non-empty strings'),
   },
   {
     key: 'protectedPaths',

@@ -1,10 +1,10 @@
 import { FactoryError, must } from './exec.ts'
-import { statusLabel, stateOf } from './labels.ts'
+import { isTicket, statusLabel, stateOf } from './labels.ts'
 import type { Label } from './labels.ts'
 import { findMarked, withMarker } from './markers.ts'
 import type { StandardCheck, Tracker } from './tracker.ts'
 import { assertTransition } from './transitions.ts'
-import type { Comment, Ctx, PrState, State, Ticket } from './types.ts'
+import type { Comment, Ctx, PrInfo, PrState, State, Ticket } from './types.ts'
 
 export function repoFromUrl(url: string): string {
   const m = /github\.com[/:]([^/\s]+\/[^/\s]+?)(?:\.git)?\/?$/.exec(url.trim())
@@ -21,8 +21,15 @@ type RawIssue = RawFields & {
 type RawComment = { id: number; user: { login: string }; body: string; created_at: string; updated_at: string }
 type RawPr = {
   number: number; state: string; draft: boolean; title: string; body: string | null; user: { login: string }; node_id: string
-  head: { ref: string; sha: string }; merged_at: string | null; merge_commit_sha: string | null; html_url: string
+  head: { ref: string; sha: string; repo?: { full_name: string } | null }; merged_at: string | null; merge_commit_sha: string | null; html_url: string
 }
+type RawRun = { status: string; conclusion: string | null }
+const PASSED = ['success', 'neutral', 'skipped']
+// shortcut: only check runs, no legacy commit statuses, upgrade when a repo reports CI only as a commit status.
+const ciOf = (runs: RawRun[]): PrInfo['ci'] =>
+  runs.length === 0 ? 'none'
+    : runs.some(r => r.status !== 'completed') ? 'pending'
+      : runs.every(r => PASSED.includes(r.conclusion ?? '')) ? 'success' : 'failure'
 type RawReview = { state: string; commit_id: string }
 type Raw = Record<string, unknown>
 type RawLabel = { name: string; color: string; description: string | null }
@@ -110,7 +117,7 @@ export function githubTracker(ctx: Ctx, repo: string): Tracker {
       return cachedLogin
     },
     async backlog() {
-      // The list has the Priority field too. It also has PRs: drop them, as `gh issue list` did.
+      // The list has the Priority field too. It also has PRs: drop the PRs of the factory, keep a PR from someone else.
       // The merge closes the issue while the documenter runs, so closed docs jobs still take a slot.
       // shortcut: no dedupe by number, upgrade when an issue that closes between the calls shows up twice.
       const list = async (q: string): Promise<RawIssue[]> =>
@@ -121,13 +128,13 @@ export function githubTracker(ctx: Ctx, repo: string): Tracker {
         ...await list('labels=factory,factory:docs&state=closed'),
         ...await list('labels=factory,factory:needs-human&state=closed'),
       ]
-      return rows.map(r => toTicket(r, [])).filter(r => r.kind === 'issue')
+      return rows.map(r => toTicket(r, [])).filter(isTicket)
     },
     async doneSince(since) {
       // since filters on the update time: the close time decides.
       const rows = parseLines<RawIssue>(await gh(['api', `repos/${repo}/issues?labels=factory,factory:done&state=closed&since=${since.toISOString()}&per_page=100`, '--paginate', '--jq', '.[]']))
       return rows
-        .filter(r => toTicket(r, []).kind === 'issue' && typeof r.closed_at === 'string' && Date.parse(r.closed_at) >= since.getTime())
+        .filter(r => isTicket(toTicket(r, [])) && typeof r.closed_at === 'string' && Date.parse(r.closed_at) >= since.getTime())
         .map(r => ({ number: r.number, title: r.title }))
     },
     async get(n) {
@@ -215,6 +222,14 @@ export function githubTracker(ctx: Ctx, repo: string): Tracker {
       const r = JSON.parse(await api('POST', 'pulls', { title, head: branch, base, body, draft: false })) as RawPr
       if (labels.length > 0) await api('POST', `issues/${r.number}/labels`, { labels })
       return { number: r.number, url: r.html_url }
+    },
+    async prInfo(pr) {
+      const raw = await json<RawPr>(['api', `repos/${repo}/pulls/${pr}`])
+      const diff = await gh(['api', `repos/${repo}/pulls/${pr}`, '-H', 'Accept: application/vnd.github.diff'])
+      const runs = parseLines<RawRun>(await gh(['api', `repos/${repo}/commits/${raw.head.sha}/check-runs?per_page=100`, '--jq', '.check_runs[] | {status, conclusion}']))
+      // A deleted fork has no head repo.
+      const fork = raw.head.repo?.full_name !== repo
+      return { author: raw.user.login, fork, headRef: raw.head.ref, headSha: raw.head.sha, ci: ciOf(runs), diff }
     },
     async prState(pr) {
       return toPr(await json<RawPr>(['api', `repos/${repo}/pulls/${pr}`]))

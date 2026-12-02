@@ -2,7 +2,7 @@ import type { Config } from './config.ts'
 import { FactoryError } from './exec.ts'
 import { addToBacklog, listCards, loadBoard, NO_NUMBER, setOption, warningOf } from './project.ts'
 import type { Board, CardReader, Cards } from './project.ts'
-import { RUNNING, STATUS, stateOf } from './labels.ts'
+import { isTicket, RUNNING, STATUS, stateOf } from './labels.ts'
 import { findMarked, isMarkerComment, stripMarker } from './markers.ts'
 import type { Tracker } from './tracker.ts'
 import type { Comment, Ctx, State, Ticket } from './types.ts'
@@ -149,8 +149,8 @@ async function backlogCards(ctx: Ctx, tr: Tracker, cfg: Config, tickets: Ticket[
 async function startable(tr: Tracker, n: number): Promise<Ticket> {
   const t = await tr.get(n)
   const s = stateOf(t.labels)
-  const cause = t.kind === 'pr' ? 'a pull request' : t.state === 'closed' && s !== 'docs' ? 'closed' : s === 'done' || s === 'rejected' ? s : null
-  if (cause !== null) throw new FactoryError('not-startable', `#${n} is ${cause}`, 'Name an open issue that is not done or rejected.')
+  const cause = !isTicket(t) ? 'a pull request of the factory' : t.state === 'closed' && s !== 'docs' ? 'closed' : s === 'done' || s === 'rejected' ? s : null
+  if (cause !== null) throw new FactoryError('not-startable', `#${n} is ${cause}`, 'Name an open issue or PR that is not done or rejected.')
   if (t.labels.includes('factory')) return t
   await tr.addLabel(n, 'factory')
   return { ...t, labels: ['factory', ...t.labels] }

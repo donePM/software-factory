@@ -41,8 +41,8 @@ test('repoFromUrl handles https, .git and ssh', () => {
   expect(repoFromUrl('git@github.com:a/b.git')).toBe('a/b')
 })
 
-test('backlog is three REST calls and drops pull requests', async () => {
-  const pr = issueJson(['factory'], 8, { pull_request: { url: 'x' } })
+test('backlog is three REST calls and drops the PRs of the factory', async () => {
+  const pr = issueJson(['factory', 'factory:pr'], 8, { pull_request: { url: 'x' } })
   const ctx = spyCtx([{ argv: BACKLOG_ARGV.slice(0, 3), result: { stdout: `${issueJson(['factory', 'factory:spec'])}\n${pr}\n${issueJson(['factory'], 6, { body: null })}` } }, { argv: DOCS_ARGV.slice(0, 3) }, { argv: HUMAN_ARGV.slice(0, 3) }])
   const [t, u, ...rest] = await githubTracker(ctx, 'a/b').backlog()
   expect(t).toEqual({
@@ -54,9 +54,44 @@ test('backlog is three REST calls and drops pull requests', async () => {
   expect(ctx.calls).toEqual([BACKLOG_ARGV, DOCS_ARGV, HUMAN_ARGV])
 })
 
+test('backlog keeps a PR from someone else with the factory label as a ticket', async () => {
+  const pr = issueJson(['factory'], 8, { pull_request: { url: 'x' }, user: { login: 'dependabot[bot]' } })
+  const ctx = spyCtx([{ argv: BACKLOG_ARGV.slice(0, 3), result: { stdout: pr } }, { argv: DOCS_ARGV.slice(0, 3) }, { argv: HUMAN_ARGV.slice(0, 3) }])
+  const list = await githubTracker(ctx, 'a/b').backlog()
+  expect(list.map(t => [t.number, t.kind, t.author])).toEqual([[8, 'pr', 'dependabot[bot]']])
+})
+
+const PR_JSON = (fork: boolean, repo: unknown = { full_name: fork ? 'eve/b' : 'a/b' }) => JSON.stringify({
+  number: 8, state: 'open', draft: false, title: 'T', body: null, user: { login: 'eve' }, node_id: 'N',
+  head: { ref: 'patch-1', sha: 'f'.repeat(40), repo }, merged_at: null, merge_commit_sha: null, html_url: 'u',
+})
+const prReplies = (pr: string, runs: string): Reply[] => [
+  { argv: ['gh', 'api', 'repos/a/b/pulls/8', '-H'], result: { stdout: 'diff --git a/x b/x\n+y\n' } },
+  { argv: ['gh', 'api', 'repos/a/b/pulls/8'], result: { stdout: pr } },
+  { argv: ['gh', 'api', `repos/a/b/commits/${'f'.repeat(40)}/check-runs?per_page=100`], result: { stdout: runs } },
+]
+
+test('prInfo reads the author, the fork, the CI status, and the diff', async () => {
+  const ok = '{"status":"completed","conclusion":"success"}\n{"status":"completed","conclusion":"skipped"}'
+  const ctx = spyCtx(prReplies(PR_JSON(false), ok))
+  expect(await githubTracker(ctx, 'a/b').prInfo(8)).toEqual({
+    author: 'eve', fork: false, headRef: 'patch-1', headSha: 'f'.repeat(40), ci: 'success', diff: 'diff --git a/x b/x\n+y',
+  })
+  expect(ctx.calls).toContainEqual(['gh', 'api', 'repos/a/b/pulls/8', '-H', 'Accept: application/vnd.github.diff'])
+})
+
+test('prInfo marks a fork, a deleted fork, and red or running checks', async () => {
+  const info = async (pr: string, runs: string) => githubTracker(spyCtx(prReplies(pr, runs)), 'a/b').prInfo(8)
+  expect((await info(PR_JSON(true), '{"status":"completed","conclusion":"failure"}')).fork).toBe(true)
+  expect((await info(PR_JSON(true, null), '')).fork).toBe(true)
+  expect((await info(PR_JSON(false), '{"status":"completed","conclusion":"failure"}')).ci).toBe('failure')
+  expect((await info(PR_JSON(false), '{"status":"in_progress","conclusion":null}')).ci).toBe('pending')
+  expect((await info(PR_JSON(false), '')).ci).toBe('none')
+})
+
 test('backlog also reads closed issues in the docs state', async () => {
   const closed = issueJson(['factory', 'factory:docs'], 7, { state: 'closed' })
-  const pr = issueJson(['factory', 'factory:docs'], 9, { state: 'closed', pull_request: { url: 'x' } })
+  const pr = issueJson(['factory', 'factory:docs', 'factory:pr'], 9, { state: 'closed', pull_request: { url: 'x' } })
   const ctx = spyCtx([
     { argv: BACKLOG_ARGV.slice(0, 3), result: { stdout: issueJson(['factory']) } },
     { argv: DOCS_ARGV.slice(0, 3), result: { stdout: `${closed}\n${pr}` } },
@@ -69,7 +104,7 @@ test('backlog also reads closed issues in the docs state', async () => {
 
 test('backlog also reads closed issues in the needs-human state', async () => {
   const closed = issueJson(['factory', 'factory:needs-human'], 7, { state: 'closed' })
-  const pr = issueJson(['factory', 'factory:needs-human'], 9, { state: 'closed', pull_request: { url: 'x' } })
+  const pr = issueJson(['factory', 'factory:pr', 'factory:needs-human'], 9, { state: 'closed', pull_request: { url: 'x' } })
   const ctx = spyCtx([
     { argv: BACKLOG_ARGV.slice(0, 3), result: { stdout: issueJson(['factory']) } },
     { argv: DOCS_ARGV.slice(0, 3) },
@@ -84,7 +119,7 @@ test('doneSince reads closed done issues and keeps those closed at or after sinc
   const since = new Date('2026-01-02T00:00:00Z')
   const argv = ['gh', 'api', 'repos/a/b/issues?labels=factory,factory:done&state=closed&since=2026-01-02T00:00:00.000Z&per_page=100', '--paginate', '--jq', '.[]']
   const done = (n: number, at: string, o: Record<string, unknown> = {}) => issueJson(['factory', 'factory:done'], n, { state: 'closed', closed_at: at, ...o })
-  const ctx = spyCtx([{ argv: argv.slice(0, 3), result: { stdout: [done(7, '2026-01-02T09:00:00Z'), done(6, '2026-01-01T23:00:00Z'), done(8, '2026-01-02T10:00:00Z', { pull_request: { url: 'x' } })].join('\n') } }])
+  const ctx = spyCtx([{ argv: argv.slice(0, 3), result: { stdout: [done(7, '2026-01-02T09:00:00Z'), done(6, '2026-01-01T23:00:00Z'), issueJson(['factory', 'factory:pr', 'factory:done'], 8, { state: 'closed', closed_at: '2026-01-02T10:00:00Z', pull_request: { url: 'x' } })].join('\n') } }])
   expect(await githubTracker(ctx, 'a/b').doneSince(since)).toEqual([{ number: 7, title: 'T' }])
   expect(ctx.calls).toEqual([argv])
 })

@@ -209,7 +209,7 @@ test('jobCreate refuses an issue that already runs', async () => {
 for (const [name, ticket] of [
   ['an issue without the factory label', T([], [], { labels: [] })],
   ['a closed issue', T([], [], { state: 'closed' })],
-  ['a pull request', T([], [], { kind: 'pr' })],
+  ['a PR of the factory', T(['factory:pr'], [], { kind: 'pr' })],
 ] as const) {
   test(`jobCreate refuses ${name}`, async () => {
     const ctx = fakeCtx({ files: CFG, replies: createReplies })
@@ -219,6 +219,57 @@ for (const [name, ticket] of [
     expect(gitCalls(ctx.calls)).toEqual([])
   })
 }
+
+const PR_INFO = { author: 'eve', fork: false, headRef: 'patch-1', headSha: OTHER, ci: 'success' as const, diff: 'diff --git a/x b/x\n+y\n' }
+function prTracker(info: typeof PR_INFO): Tracker & { states: State[]; comments: string[] } {
+  const base = tracker(T([], [], { kind: 'pr', author: info.author }))
+  const comments: string[] = []
+  // The fake keeps the state of its last move.
+  const setState = async (_n: number, to: State) => {
+    assertTransition(base.states.at(-1) ?? null, to)
+    base.states.push(to)
+  }
+  return Object.assign(base, { comments, setState, prInfo: async () => info, comment: async (_n: number, body: string) => { comments.push(body) } })
+}
+const prReplies: Reply[] = [{ argv: ['git', 'merge-base', 'origin/main', 'origin/pr/7'], result: { stdout: `${SHA}\n` } }, ...okGit]
+
+test('jobCreate on a PR starts the worktree from the PR head and writes the PR into issue.md', async () => {
+  const ctx = fakeCtx({ files: CFG, replies: prReplies })
+  const tr = prTracker(PR_INFO)
+  const job = await jobCreate(ctx, tr, 7)
+  expect(tr.states).toEqual(['intake'])
+  expect(ctx.calls).toContainEqual(['git', 'fetch', 'origin', '+pull/7/head:refs/remotes/origin/pr/7'])
+  expect(ctx.calls).toContainEqual(['git', 'worktree', 'add', '-b', 'factory/7', WT, 'origin/pr/7'])
+  expect(job.base).toBe(SHA)
+  const issue = ctx.files[`${DIR}/issue.md`]!
+  expect(issue).toContain('## Pull request\n\n- Author: eve\n- Head: patch-1 (same repo)\n- Local run: yes\n- CI: success\n')
+  expect(issue).toContain('## Pull request diff\n\n> diff --git a/x b/x\n> +y\n')
+})
+
+test('jobCreate stops a PR from a fork without a local run', async () => {
+  const ctx = fakeCtx({ files: CFG, replies: prReplies })
+  const tr = prTracker({ ...PR_INFO, fork: true })
+  await expect(jobCreate(ctx, tr, 7)).rejects.toMatchObject({ code: 'fork-pr' })
+  expect(tr.states).toEqual(['intake', 'needs-human'])
+  expect(tr.comments[0]?.startsWith('Factory stopped: #7 is a pull request from a fork.')).toBe(true)
+  expect(gitCalls(ctx.calls)).toEqual([])
+})
+
+test('jobCreate runs a PR from a fork of a trusted bot', async () => {
+  const ctx = fakeCtx({ files: CFG, replies: prReplies })
+  const tr = prTracker({ ...PR_INFO, fork: true, author: 'dependabot[bot]' })
+  await jobCreate(ctx, tr, 7)
+  expect(tr.states).toEqual(['intake'])
+  expect(ctx.files[`${DIR}/issue.md`]).toContain('- Head: patch-1 (fork)\n- Local run: yes (trusted bot)\n')
+})
+
+test('jobSync keeps the PR section in issue.md', async () => {
+  const ctx = fakeCtx({ files: { ...CFG, [WT]: '', [`${DIR}/job.md`]: renderJob(J) } })
+  const base = prTracker(PR_INFO)
+  const t = T(['factory:review'], [], { kind: 'pr', author: 'eve' })
+  await jobSync(ctx, Object.assign(base, { get: async () => t }), 7)
+  expect(ctx.files[`${DIR}/issue.md`]).toContain('## Pull request diff\n')
+})
 
 const INTAKE_BODY = (base = SHA): string =>
   `DECISION: ACCEPT\nRISK: low\nSURFACES: none\nLANE: regular\n\n## Summary\n\nDo it.\n\n## Scope\n\n- a\n\n## Questions\n\nnone\n\n## Job\n- Base: ${base}\n- Spec updated: 2026-01-02T00:00:00Z\n- PR: #12\n- Reviewed: ${REVIEWED}\n\n## Route\n- code: sonnet\n- security: opus\n`

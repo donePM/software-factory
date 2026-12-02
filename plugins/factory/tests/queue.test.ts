@@ -544,7 +544,7 @@ test('queue with issue labels an open issue and puts it in next', async () => {
 test('queue with issue refuses a closed issue, a PR, and a final state', async () => {
   const cases: [Ticket, string][] = [
     [bare(5, { state: 'closed' }), '#5 is closed'],
-    [bare(6, { kind: 'pr' }), '#6 is a pull request'],
+    [{ ...bare(6, { kind: 'pr' }), labels: ['factory:pr'] }, '#6 is a pull request of the factory'],
     [T(7, ['factory:done']), '#7 is done'],
     [T(8, ['factory:rejected']), '#8 is rejected'],
   ]
@@ -554,6 +554,13 @@ test('queue with issue refuses a closed issue, a PR, and a final state', async (
     expect(err).toMatchObject({ code: 'not-startable', message: msg })
     expect(tr.added).toEqual([])
   }
+})
+
+test('queue with issue labels a PR from someone else and puts it in next', async () => {
+  const tr = tracker([], [bare(9, { kind: 'pr' })])
+  const q = await queue(ctx, tr, cfg, 9)
+  expect(tr.added).toEqual([[9, 'factory']])
+  expect(nums(q.next)).toEqual([9])
 })
 
 test('queue with issue resumes a closed issue in docs', async () => {

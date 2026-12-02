@@ -340,6 +340,8 @@ Then call `status` and show its text.
   success. Else call the tool one more time.
 - `job_advance` with `to: approved` returns `spec-changed`: call `job_advance`
   with `to: build`. Start `factory:builder` with the new `<roundDir>`.
+- `job_create` returns `fork-pr`: the PR is already `needs-human`. Show the
+  error text and its `Fix` line. Start no agent.
 - Another tool error: show the error text and its `Fix` line. For a job step,
   call `job_advance` with `to: needs-human` and the error text as reason.
 

@@ -63,3 +63,9 @@ test('the fastlane diff limit defaults to 3 files and 30 lines', () => {
   const { fastlane: _, ...without } = c
   expect(validateConfig(without)).toEqual([])
 })
+
+test('trustedBots defaults to the known bots and must be a list of names', () => {
+  const c = defaultConfig('https://github.com/a/b', 'main', [])
+  expect(c.trustedBots).toEqual(['dependabot[bot]', 'renovate[bot]'])
+  expect(validateConfig({ ...c, trustedBots: 'x' })).toEqual(['trustedBots must be an array of non-empty strings'])
+})

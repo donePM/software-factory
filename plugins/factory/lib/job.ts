@@ -13,11 +13,12 @@ import { needsDesign, route } from './route.ts'
 import type { AssetsResult } from './assets.ts'
 import { uploadAssets } from './assets.ts'
 import { choiceFile, DEFAULT_DESIGN_ROUNDS, designComment, designDirOf, designOf, replyOf, withChoice } from './design.ts'
-import { renderIssue } from './issue-file.ts'
-import { stateOf } from './labels.ts'
+import { type PrView, renderIssue } from './issue-file.ts'
+import { isTicket, stateOf } from './labels.ts'
 import { typesSource } from './stacks/claude-plugin.ts'
 import { findMarked, firstLine, ROUND_MARKER, stripMarker } from './markers.ts'
-import { stopOf } from './queue.ts'
+import { STOP, stopOf } from './queue.ts'
+import { TRUSTED_BOTS } from './config-schema.ts'
 import {
   branchName, fieldOf, jobDir, lastSection, parseBase, parsePr, parseReviewed, parseRoute, parseSpecUpdated, readJob, renderRoute, worktreeDir, writeJob,
   type Job,
@@ -88,12 +89,21 @@ async function writeRunning(ctx: Ctx, n: number): Promise<void> {
   await ctx.fs.write(`${jobDir(ctx.root, n)}/running.md`, `${lines.length === 0 ? '- none' : lines.join('\n')}\n`)
 }
 
+// A PR from someone else runs on this machine only from a branch of this repo or from a trusted bot.
+async function prView(t: Tracker, ticket: Ticket, cfg: Config): Promise<PrView | undefined> {
+  if (ticket.kind !== 'pr') return undefined
+  const info = await t.prInfo(ticket.number)
+  return { info, run: !info.fork ? 'yes' : (cfg.trustedBots ?? TRUSTED_BOTS).includes(info.author) ? 'yes (trusted bot)' : 'no' }
+}
+
+const prRef = (n: number): string => `origin/pr/${n}`
+
 export async function jobCreate(ctx: Ctx, t: Tracker, n: number): Promise<Job> {
   const operator = await t.login()
   const ticket = await t.get(n)
   // The factory label is the trust boundary: only a person with triage rights sets it.
-  if (ticket.kind !== 'issue' || ticket.state !== 'open' || !ticket.labels.includes('factory')) {
-    throw new FactoryError('not-factory', `#${n} is not an open issue with the label factory`, 'Add the label factory to an open issue. Then run it again.')
+  if (!isTicket(ticket) || ticket.state !== 'open' || !ticket.labels.includes('factory')) {
+    throw new FactoryError('not-factory', `#${n} is not an open issue or PR with the label factory`, 'Add the label factory to an open issue or PR. Then run it again.')
   }
   const from = stateOf(ticket.labels)
   const resume = from === 'needs-info'
@@ -102,6 +112,13 @@ export async function jobCreate(ctx: Ctx, t: Tracker, n: number): Promise<Job> {
   await t.setState(n, 'intake') // refuses illegal moves before any git call
   await followState(t, [n], 'intake')
   const cfg = await loadConfig(ctx)
+  const pr = await prView(t, ticket, cfg)
+  if (pr?.run === 'no') {
+    await t.comment(n, `${STOP}#${n} is a pull request from a fork. The factory does not run its code on this machine. Review it by hand, or add its author to trustedBots in .factory/config.json.`)
+    await t.setState(n, 'needs-human')
+    await followState(t, [n], 'needs-human')
+    throw new FactoryError('fork-pr', `#${n} is a pull request from a fork of ${pr.info.author}`, 'Review the PR by hand, or add its author to trustedBots. Then move it on.')
+  }
   const dir = jobDir(ctx.root, n)
   const wt = worktreeDir(ctx.root, n)
   const branch = branchName(n)
@@ -110,8 +127,10 @@ export async function jobCreate(ctx: Ctx, t: Tracker, n: number): Promise<Job> {
   let base = old?.base ?? 'none'
   if (old === null || base === 'none' || !(await ctx.fs.exists(wt))) {
     await must(ctx, ['git', 'fetch', 'origin', cfg.baseBranch])
-    if (old === null || base === 'none') base = await must(ctx, ['git', 'rev-parse', origin])
-    await ensureWorktree(ctx, wt, branch, old !== null && old.base !== 'none' ? old.base : origin)
+    // A PR ticket starts from its head: the jobs diff from the merge base holds the PR commits.
+    if (pr !== undefined) await must(ctx, ['git', 'fetch', 'origin', `+pull/${n}/head:refs/remotes/${prRef(n)}`])
+    if (old === null || base === 'none') base = await must(ctx, pr === undefined ? ['git', 'rev-parse', origin] : ['git', 'merge-base', origin, prRef(n)])
+    await ensureWorktree(ctx, wt, branch, pr !== undefined ? prRef(n) : old !== null && old.base !== 'none' ? old.base : origin)
   }
   await copyTypes(ctx, wt, cfg)
   const job: Job = {
@@ -131,7 +150,7 @@ export async function jobCreate(ctx: Ctx, t: Tracker, n: number): Promise<Job> {
     ...(old?.board === undefined ? {} : { board: old.board }),
   }
   await writeJob(ctx, job)
-  await ctx.fs.write(`${dir}/issue.md`, renderIssue(ticket, operator))
+  await ctx.fs.write(`${dir}/issue.md`, renderIssue(ticket, operator, pr))
   await writeRunning(ctx, n)
   return job
 }
@@ -170,9 +189,9 @@ export async function jobSync(ctx: Ctx, t: Tracker, n: number): Promise<SyncResu
     throw new FactoryError('bad-state', `#${n} is ${state === null ? 'in the backlog' : state}, job_sync does not apply`, 'Use job_create to start a job.')
   }
   const dir = jobDir(ctx.root, n)
-  await ctx.fs.write(`${dir}/issue.md`, renderIssue(ticket, operator))
-  await writeRunning(ctx, n)
   const cfg = await loadConfig(ctx)
+  await ctx.fs.write(`${dir}/issue.md`, renderIssue(ticket, operator, await prView(t, ticket, cfg)))
+  await writeRunning(ctx, n)
   const rebuilt: string[] = []
   let job: Job
 

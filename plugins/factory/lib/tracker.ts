@@ -1,7 +1,7 @@
 import type { Label } from './labels.ts'
 import type { MarkerName } from './markers.ts'
 import type { TransitionOpts } from './transitions.ts'
-import type { Comment, Pr, PrState, State, Ticket } from './types.ts'
+import type { Comment, Pr, PrInfo, PrState, State, Ticket } from './types.ts'
 
 export type StandardCheck = { key: string; actual: string; expected: string; ok: boolean; fix: string }
 
@@ -29,6 +29,8 @@ export interface Tracker {
   mergedPrs(): Promise<PrState[]>
   openPr(branch: string, base: string, title: string, body: string, labels: string[]): Promise<Pr>
   prState(pr: number): Promise<PrState>
+  // The author, the fork, the CI status, and the diff of a PR that is a ticket.
+  prInfo(pr: number): Promise<PrInfo>
   // Ends the draft of an old draft PR. New PRs open as normal PRs.
   prReady(pr: number): Promise<void>
   // True when a review approves the commit sha.

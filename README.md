@@ -109,6 +109,10 @@ See [Developing the factory with the factory](#developing-the-factory-with-the-f
    an issue with the `factory` label. Or add the label to an existing issue.
    `Depends on #12` in the issue body holds it back until #12 is closed as completed or is done.
    Name a priority, for example "make it urgent", and the new issue gets that `Priority` value.
+   A PR from someone else with the `factory` label is a ticket too: its status labels go on the PR,
+   the worktree starts from the PR head, and intake also reads the author, the CI status, and the diff.
+   The factory runs the code of a PR from a fork only when its author is in `trustedBots`
+   (default `dependabot[bot]`, `renovate[bot]`). Another fork PR goes to `needs-human`.
 2. **Run.** `/factory:run` takes the ready issues bugs first, then by priority and age.
    The priority comes from the GitHub issue field `Priority`, not from labels:
    `Urgent`, `High`, `Medium`, and `Low` map to `critical`, `high`, `medium`, and `low`.
