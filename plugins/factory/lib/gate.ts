@@ -25,6 +25,8 @@ export type GateResult = {
   host: string[]
   // Only round fastlane: each break of the diff limit. Not empty sends the job to the regular process.
   fastlaneLimit: string[]
+  // Each static analysis baseline with more entries than at the merge base. A baseline may only shrink.
+  baselineGrown: string[]
   report: string
 }
 
@@ -196,6 +198,39 @@ async function fastlaneLimit(ctx: Ctx, wt: string, base: string, cfg: Config): P
   return out
 }
 
+// shortcut: known baseline file names only; golangci-lint new-from-rev keeps no file. Upgrade when a stack writes another baseline.
+const BASELINE = /(^|\/)(phpstan-baseline\.(neon|php)|psalm-baseline\.xml|\.?swiftlint[-.]baseline(\.json)?|\.?golangci[-.]baseline[^/]*)$/
+
+// The entries of a baseline: the items of a JSON array, the sum of the PHPStan `count:` lines, else the non-empty lines.
+// shortcut: no parser per format; upgrade when a baseline format counts its entries in another way
+export function baselineSize(text: string): number {
+  try {
+    const v: unknown = JSON.parse(text)
+    if (Array.isArray(v)) return v.length
+  } catch {
+    // Not JSON: count lines below.
+  }
+  const counts = [...text.matchAll(/^\s*count:\s*(\d+)\s*$/gm)].map(m => Number(m[1]))
+  if (counts.length > 0) return counts.reduce((a, b) => a + b, 0)
+  return text.split('\n').filter(l => l.trim() !== '').length
+}
+
+// Compares each changed baseline with the merge base. A new baseline is the introduction, not a growth.
+async function grownBaselines(ctx: Ctx, wt: string, base: string, changed: string[]): Promise<string[]> {
+  const files = changed.filter(f => BASELINE.test(f))
+  if (files.length === 0) return []
+  const mb = (await git(ctx, wt, ['merge-base', base, 'HEAD'])).trim() || base
+  const out: string[] = []
+  for (const f of files) {
+    const now = await readIfExists(ctx, `${wt}/${f}`)
+    const old = await ctx.run(['git', '-C', wt, 'show', `${mb}:${f}`])
+    if (now === null || old.exitCode !== 0) continue
+    const [a, b] = [baselineSize(old.stdout), baselineSize(now)]
+    if (b > a) out.push(`${f} grew from ${a} to ${b} entries.`)
+  }
+  return out
+}
+
 const cell = (s: string): string => s.replace(/\|/g, '\\|').replace(/\n/g, ' ')
 
 export async function runGate(ctx: Ctx, input: GateInput): Promise<GateResult> {
@@ -263,6 +298,7 @@ export async function runGate(ctx: Ctx, input: GateInput): Promise<GateResult> {
   let dirty: string[] = []
   let runnerFiles: string[] = []
   let limit: string[] = []
+  let grown: string[] = []
   if (base !== undefined) {
     dirty = await dirtyTree(ctx, wt, cfg.protectedPaths, ['.', ...ds.map(d => d.path)])
     const log = await git(ctx, wt, ['log', '--first-parent', '--no-merges', '--format=%H%x00%B%x1e', `${base}..HEAD`])
@@ -275,6 +311,7 @@ export async function runGate(ctx: Ctx, input: GateInput): Promise<GateResult> {
     const changed = (await git(ctx, wt, ['diff', '--name-only', '--no-renames', '-z', `${base}...HEAD`])).split('\0').filter(l => l !== '')
     prot = changed.filter(f => cfg.protectedPaths.includes(f))
     runnerFiles = changed.filter(f => RUNNER_FILE.test(f))
+    grown = await grownBaselines(ctx, wt, base, changed)
     if (input.round === 'fastlane') limit = await fastlaneLimit(ctx, wt, input.limitBase ?? base, cfg)
   }
   const titleProblem = input.prTitle === undefined ? null : checkMessage(input.prTitle)
@@ -283,7 +320,7 @@ export async function runGate(ctx: Ctx, input: GateInput): Promise<GateResult> {
   const red = steps.filter(s => s.exitCode !== 0)
   // A job gate needs the configured stacks: with none, a branch could drop a stack and its checks.
   const noStacks = input.jobDir !== undefined && refs.length === 0
-  const verdict = red.length + stale.length + unpinned.length + commits.length + prot.length + dirty.length + changedScripts.length + missingStacks.length + limit.length > 0 || steps.length === 0 || titleProblem !== null || noStacks ? 'FAIL' : 'PASS'
+  const verdict = red.length + stale.length + unpinned.length + commits.length + prot.length + dirty.length + changedScripts.length + missingStacks.length + limit.length + grown.length > 0 || steps.length === 0 || titleProblem !== null || noStacks ? 'FAIL' : 'PASS'
 
   const lines: string[] = [`VERDICT: ${verdict}`, '', '## Summary', '']
   const skipped = steps.filter(s => s.skipped !== undefined).length
@@ -311,6 +348,7 @@ export async function runGate(ctx: Ctx, input: GateInput): Promise<GateResult> {
   if (noStacks) lines.push('', '## No stacks', '- .factory/config.json lists no stacks. Run /factory:setup to write them.')
   if (changedScripts.length > 0) lines.push('', '## Scripts changed', ...changedScripts.map(p => `- ${p}`))
   if (limit.length > 0) lines.push('', '## Fastlane limit', ...limit.map(l => `- ${l}`))
+  if (grown.length > 0) lines.push('', '## Baseline grown', ...grown.map(g => `- ${g}`), '- Fix the new findings. A baseline may only shrink.')
   const report = `${lines.join('\n')}\n`
 
   const dir = input.jobDir === undefined ? `${ctx.root}/.factory/gate/setup` : `${input.jobDir}/${input.round}`
@@ -320,7 +358,7 @@ export async function runGate(ctx: Ctx, input: GateInput): Promise<GateResult> {
   await ctx.fs.write(`${dir}/checks.md`, report)
   await ctx.fs.write(logPath, `${old ?? ''}## Attempt ${k}\n\n${outputs.join('\n\n')}\n\n`)
 
-  const result: GateResult = { verdict, steps, badCommits: commits, protected: prot, scriptsChanged: changedScripts, missingStacks, host, fastlaneLimit: limit, report }
+  const result: GateResult = { verdict, steps, badCommits: commits, protected: prot, scriptsChanged: changedScripts, missingStacks, host, fastlaneLimit: limit, baselineGrown: grown, report }
   if (titleProblem !== null) result.title = titleProblem
   return result
 }

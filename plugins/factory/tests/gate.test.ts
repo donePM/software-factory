@@ -627,3 +627,43 @@ test('a stack that is not runnable here skips its steps and is not red', async (
   expect(r.report).toContain('| test | swift | `xcodebuild test')
   expect(r.report).toContain('| skipped |')
 })
+
+const MB = 'm3rge'
+const baseline = (path: string, now: string, before: string | null): Setup => ({
+  files: { [`${WT}/${path}`]: now },
+  replies: [
+    { argv: git('diff', '--name-only'), result: { stdout: `${path}\0` } },
+    { argv: git('merge-base', BASE, 'HEAD'), result: { stdout: `${MB}\n` } },
+    { argv: git('show', `${MB}:${path}`), result: before === null ? { exitCode: 128 } : { stdout: before } },
+    ...baseReplies(),
+  ],
+})
+const neon = (...counts: number[]): string =>
+  `parameters:\n\tignoreErrors:\n${counts.map(n => `\t\t-\n\t\t\tmessage: "#x#"\n\t\t\tcount: ${n}\n\t\t\tpath: src/a.php\n`).join('')}`
+
+test('gate fails when a static analysis baseline grows', async () => {
+  const ctx = make(baseline('phpstan-baseline.neon', neon(2, 1), neon(1, 1)))
+  const r = await runGate(ctx, { worktree: WT, round: 'round-1', base: BASE })
+  expect(r.verdict).toBe('FAIL')
+  expect(r.baselineGrown).toEqual(['phpstan-baseline.neon grew from 2 to 3 entries.'])
+  const md = ctx.files['/repo/.factory/gate/setup/checks.md'] ?? ''
+  expect(md.split('\n')[0]).toBe('VERDICT: FAIL')
+  expect(md).toContain('## Baseline grown')
+  expect(ctx.calls).toContainEqual(git('show', `${MB}:phpstan-baseline.neon`))
+})
+
+test('gate passes when a baseline shrinks or is new', async () => {
+  const shrink = await runGate(make(baseline('phpstan-baseline.neon', neon(1), neon(1, 1))), { worktree: WT, round: 'round-1', base: BASE })
+  expect(shrink.baselineGrown).toEqual([])
+  expect(shrink.verdict).toBe('PASS')
+  const added = await runGate(make(baseline('app/phpstan-baseline.neon', neon(3), null)), { worktree: WT, round: 'round-1', base: BASE })
+  expect(added.baselineGrown).toEqual([])
+  expect(added.verdict).toBe('PASS')
+})
+
+test('gate counts the entries of a json baseline and the lines of other baselines', async () => {
+  const json = await runGate(make(baseline('.swiftlint.baseline', '[{"a":1},{"a":2}]', '[{"a":1}]')), { worktree: WT, round: 'round-1', base: BASE })
+  expect(json.baselineGrown).toEqual(['.swiftlint.baseline grew from 1 to 2 entries.'])
+  const xml = await runGate(make(baseline('psalm-baseline.xml', '<a>\n<b/>\n<c/>\n</a>\n', '<a>\n<b/>\n</a>\n')), { worktree: WT, round: 'round-1', base: BASE })
+  expect(xml.baselineGrown).toEqual(['psalm-baseline.xml grew from 3 to 4 entries.'])
+})
