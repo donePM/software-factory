@@ -442,7 +442,7 @@ test('gateJob runs the start step with the job port', async () => {
   const envs: Record<string, Record<string, string> | undefined> = {}
   const inner = ctx.run
   ctx.run = async (argv, opts) => {
-    envs[argv.join(' ')] = opts?.env
+    envs[argv.slice(-3).join(' ')] = opts?.env
     return inner(argv, opts)
   }
   await gateJob(ctx, 7, 'round-1')

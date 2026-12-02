@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 import { defaultConfig, type Config, type StackRef } from '../lib/config.ts'
-import { planGate, runGate } from '../lib/gate.ts'
+import { planGate, runGate, START_SCRIPT } from '../lib/gate.ts'
 import { renderTexts } from '../lib/texts.ts'
 import type { Detection, Step } from '../lib/stacks/types.ts'
 import type { Ctx } from '../lib/types.ts'
@@ -530,12 +530,12 @@ test('the start step gets the job port as PORT', async () => {
     return runs
   }
   const job = await env(20195)
-  expect(job.find(r => r.argv === 'sh -c node server.js')?.env).toEqual({ PORT: '20195' })
+  expect(job.find(r => r.argv.endsWith(' sh sh -c node server.js'))?.env).toEqual({ PORT: '20195' })
   expect(job.find(r => r.argv === 'npm run test')).toBeDefined()
   expect(job.find(r => r.argv === 'npm run test')?.env).toBeUndefined()
   expect(job.filter(r => r.env !== undefined)).toHaveLength(1)
   const setup = await env()
-  expect(setup.find(r => r.argv === 'sh -c node server.js')).toBeDefined()
+  expect(setup.find(r => r.argv.endsWith(' sh sh -c node server.js'))).toBeDefined()
   expect(setup.filter(r => r.env !== undefined)).toEqual([])
 })
 
@@ -551,7 +551,25 @@ test('the gate skips a default start step, a configured one runs', async () => {
   expect(plain).toContain('php artisan test')
   expect(plain.some(c => c.includes('artisan serve'))).toBe(false)
   const set = await run([{ id: 'php', path: '.', steps: { start: 'php artisan serve --once' } }])
-  expect(set).toContain('sh -c php artisan serve --once')
+  expect(set.some(c => c.endsWith(' sh sh -c php artisan serve --once'))).toBe(true)
+})
+
+test('a start step that never exits stops after a short time limit with its children', async () => {
+  const ctx = make({ stacks: [{ id: 'node', path: '.', steps: { start: 'node server.js' } }] })
+  const runs: { argv: readonly string[]; timeoutMs?: number }[] = []
+  const inner = ctx.run
+  ctx.run = async (argv, opts) => {
+    runs.push({ argv, timeoutMs: opts?.timeoutMs })
+    return inner(argv, opts)
+  }
+  const r = await runGate(ctx, { worktree: WT, round: 'setup', port: 20283 })
+  const start = runs.find(x => x.argv.slice(-3).join(' ') === 'sh -c node server.js')!
+  expect(start.argv.slice(0, 3)).toEqual(['sh', '-c', START_SCRIPT])
+  expect(start.timeoutMs).toBeLessThan(120000)
+  expect(START_SCRIPT).toContain('set -m')
+  expect(START_SCRIPT).toContain('kill -TERM -- "-$pid"')
+  expect(START_SCRIPT).toContain('nc -z 127.0.0.1 "$PORT"')
+  expect(r.steps.find(s => s.name === 'start')?.argv).toEqual(['sh', '-c', 'node server.js'])
 })
 
 const numstat = (out: string): Reply[] => [{ argv: git('diff', '--numstat'), result: { stdout: out } }, ...baseReplies()]

@@ -32,6 +32,24 @@ export type GateResult = {
 
 const ORDER: StepName[] = ['install', 'format', 'lint', 'typecheck', 'build', 'test', 'audit']
 const STEP_TIMEOUT_MS = 600000
+// A start step serves the app and never ends. The script starts it in its own process group and passes when the port
+// answers, or when the process still runs after 30 s. Then it stops the group: the process and its children.
+// An early exit gives the exit code of the step.
+// shortcut: nc checks only that the port is open, upgrade to an HTTP ready path when a stack needs it.
+export const START_SCRIPT = [
+  'set -m',
+  '"$@" &',
+  'pid=$!',
+  'i=0',
+  'while [ "$i" -lt 30 ]; do',
+  '  if ! kill -0 "$pid" 2>/dev/null; then wait "$pid"; exit $?; fi',
+  '  if [ -n "$PORT" ] && nc -z 127.0.0.1 "$PORT" 2>/dev/null; then break; fi',
+  '  sleep 1; i=$((i + 1))',
+  'done',
+  'kill -TERM -- "-$pid" 2>/dev/null; sleep 1; kill -KILL -- "-$pid" 2>/dev/null',
+  'exit 0',
+].join('\n')
+const START_TIMEOUT_MS = 60000
 const ROUND = /^(round-[1-9][0-9]*|fastlane|merge|setup)$/
 // Group 1 is the folder that reads the file. mise also reads .config/mise.toml, mise/config.toml, and mise.<env>.toml.
 const RUNNER_FILE = /^(?:(.*?)\/)??(?:Makefile|GNUmakefile|makefile|\.npmrc|justfile|Taskfile\.yml|\.?mise(?:\.[^/]+)?\.toml|\.config\/mise\.toml|mise\/config\.toml|[^/]*\.mk)$/
@@ -278,8 +296,10 @@ export async function runGate(ctx: Ctx, input: GateInput): Promise<GateResult> {
       continue
     }
     const t0 = ctx.now().getTime()
-    const opts = { cwd: s.cwd, timeoutMs: STEP_TIMEOUT_MS }
-    const r = await ctx.run(s.argv, s.name === 'start' && input.port !== undefined ? { ...opts, env: { PORT: String(input.port) } } : opts)
+    const start = s.name === 'start'
+    const opts = { cwd: s.cwd, timeoutMs: start ? START_TIMEOUT_MS : STEP_TIMEOUT_MS }
+    const argv = start ? ['sh', '-c', START_SCRIPT, 'sh', ...s.argv] : s.argv
+    const r = await ctx.run(argv, start && input.port !== undefined ? { ...opts, env: { PORT: String(input.port) } } : opts)
     steps.push({ ...s, exitCode: r.exitCode, ms: ctx.now().getTime() - t0 })
     if (s.stack === 'claude-plugin' && s.name === 'typecheck') {
       const m = /engine types: used (\S+|committed \S+), wanted (\S+)/.exec(r.stdout)

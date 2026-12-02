@@ -545,7 +545,9 @@ die Spec ausdrücklich.
 Jeder Stack liefert dieselben Schritte, leere werden übersprungen:
 `install`, `format` (nur prüfen), `lint`, `typecheck`, `build`, `test`,
 `audit` (bekannte Schwachstellen), `start` (Dienst für Probe und UI-Review,
-mit Port).
+mit Port). Das Gate überspringt einen Standard-`start`. Einen konfigurierten
+`start` startet es in einer eigenen Prozessgruppe, wartet bis der Port antwortet
+oder höchstens 30 s, und beendet dann den Prozess mit seinen Kindern.
 
 | Stack | Marker | Varianten | Versionen aus | Schritte (Standard, wenn genutzt) |
 |---|---|---|---|---|
