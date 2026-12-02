@@ -563,6 +563,23 @@ test('setup plans tests.yml with the gate steps of the detected stacks', async (
   expect(yml).toContain('npm install -g @anthropic-ai/claude-code')
 })
 
+test('a failed action pin skips tests.yml with a fix and the rest of setup still runs', async () => {
+  const plugin: Reply[] = [
+    { argv: ['git', '-C', '/repo', 'ls-files'], result: { stdout: '.claude-plugin/plugin.json\n' } },
+    { argv: ['claude', '--version'], result: { stdout: '2.1.0 (Claude Code)' } },
+  ]
+  const preview = await setup(fakeCtx({ replies: [...plugin, ...replies()] }), { apply: false, license: 'none' })
+  expect(preview.files.some(f => f.path === '.github/workflows/tests.yml')).toBe(false)
+  expect(preview.skipped.map(s => s.path)).toEqual(['.github/workflows/tests.yml'])
+  const ctx = fakeCtx({ replies: [...plugin, ...replies()] })
+  const r = await setup(ctx, { apply: true, license: 'none' })
+  expect(r.applied).toBe(true)
+  expect(r.files.some(f => f.path === '.github/workflows/conventional.yml')).toBe(true)
+  expect(r.skipped.map(s => s.path)).toEqual(['.github/workflows/tests.yml'])
+  expect(r.next.some(l => l.includes(r.skipped[0]!.fix))).toBe(true)
+  expect(ctx.files['/repo/.factory/config.json']).toBeDefined()
+})
+
 const phpRepo = (search = ''): Reply[] => [
   { argv: ['git', '-C', '/repo', 'ls-files'], result: { stdout: 'composer.json\n' } },
   { argv: ['php', '--version'], result: { stdout: 'PHP 8.4.0 (cli)' } },

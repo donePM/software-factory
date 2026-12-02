@@ -186,10 +186,14 @@ test('without steps there is no tests.yml, and an existing one stays unchanged',
   expect(ctx.calls.some(c => c.join(' ').includes('releases/latest'))).toBe(false)
 })
 
-test('an action that cannot be pinned fails with a fix', async () => {
-  const err = await planRepoFiles(fakeCtx({ replies }), 'a/b', NODE, 'none', 'main', STEPS).catch(e => e)
-  expect(err).toBeInstanceOf(FactoryError)
-  expect((err as FactoryError).fix).toBeDefined()
+test('an action that cannot be pinned skips only tests.yml with a fix', async () => {
+  const r = await planRepoFiles(fakeCtx({ replies }), 'a/b', NODE, 'none', 'main', STEPS)
+  expect(r.files.some(f => f.path === '.github/workflows/tests.yml')).toBe(false)
+  expect(r.files.some(f => f.path === '.github/workflows/conventional.yml')).toBe(true)
+  expect(r.skipped).toHaveLength(1)
+  expect(r.skipped[0]!.path).toBe('.github/workflows/tests.yml')
+  expect(r.skipped[0]!.detail).toContain('actions/checkout')
+  expect(r.skipped[0]!.fix).toContain('setup again')
 })
 
 test('tests.yml installs a tool that a shell step calls, and bun with its setup action', async () => {

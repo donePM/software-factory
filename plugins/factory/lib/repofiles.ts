@@ -5,7 +5,9 @@ import type { Ctx } from './types.ts'
 
 // One common project file of the repo standard. Setup creates it only when it is missing.
 export type RepoFile = { path: string; content: string; created: boolean }
-export type RepoFilePlan = { files: RepoFile[]; askLicense: boolean }
+// A file that setup cannot plan now, with the reason and the fix.
+export type SkippedFile = { path: string; detail: string; fix: string }
+export type RepoFilePlan = { files: RepoFile[]; askLicense: boolean; skipped: SkippedFile[] }
 
 // GitHub gitignore template names of the stacks. A stack without an entry adds no template.
 const GITIGNORE_TEMPLATES: Record<string, string> = { node: 'Node' }
@@ -417,8 +419,17 @@ export async function planRepoFiles(ctx: Ctx, repo: string, stacks: { id: string
   if (await missing('.github/dependabot.yml')) add('.github/dependabot.yml', dependabot(stacks))
   if (await missing('.github/workflows/conventional.yml')) add('.github/workflows/conventional.yml', conventional(base))
   if (await missing('.github/workflows/update-changelog.yml')) add('.github/workflows/update-changelog.yml', updateChangelog(base))
-  if (steps.length > 0 && (await missing('.github/workflows/tests.yml'))) add('.github/workflows/tests.yml', await tests(ctx, base, steps))
-  return { files, askLicense: !hasLicense && license === undefined }
+  const skipped: SkippedFile[] = []
+  if (steps.length > 0 && (await missing('.github/workflows/tests.yml'))) {
+    // A failed pin lookup skips only tests.yml, so the rest of setup still runs.
+    try {
+      add('.github/workflows/tests.yml', await tests(ctx, base, steps))
+    } catch (e) {
+      if (!(e instanceof FactoryError) || e.code !== 'pin-failed') throw e
+      skipped.push({ path: '.github/workflows/tests.yml', detail: e.message, fix: e.fix ?? 'Run setup again.' })
+    }
+  }
+  return { files, askLicense: !hasLicense && license === undefined, skipped }
 }
 
 // Writes the planned files. A file that appeared since the plan stays unchanged.

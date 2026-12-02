@@ -10,7 +10,7 @@ import { githubTracker, repoFromUrl } from './github.ts'
 import { labelSet } from './labels.ts'
 import type { Migration } from './migrations/index.ts'
 import { connectProject, type ProjectReport } from './project.ts'
-import { planRepoFiles, type RepoFile, writeRepoFiles } from './repofiles.ts'
+import { planRepoFiles, type RepoFile, type SkippedFile, writeRepoFiles } from './repofiles.ts'
 import type { StandardCheck } from './tracker.ts'
 import type { Ctx } from './types.ts'
 
@@ -34,6 +34,8 @@ export type SetupReport = {
   migrated: string[]
   standard: StandardCheck[]
   files: RepoFile[]
+  // The files that setup cannot plan now, for example tests.yml after a failed action pin lookup.
+  skipped: SkippedFile[]
   askLicense: boolean
   labels: number
   gitignore: boolean
@@ -74,7 +76,7 @@ export async function setup(ctx: Ctx, input: SetupInput): Promise<SetupReport> {
   const found = await detectAll(ctx, ctx.root).catch(() => []) // doctor reports a failed detection
   const stacks: Config['stacks'] = found.map(d => ({ id: d.stack, path: d.path }))
   const checks = await doctor(ctx, stacks)
-  const empty = { files: [], askLicense: false, created: false, enableWiki: false, migrated: [], standard: [], labels: 0, gitignore: false, sweep: { removed: [], kept: [], finished: [], docs: [] } }
+  const empty = { files: [], skipped: [], askLicense: false, created: false, enableWiki: false, migrated: [], standard: [], labels: 0, gitignore: false, sweep: { removed: [], kept: [], finished: [], docs: [] } }
   if (checks.some(c => !c.ok)) {
     const failed = checks.filter(c => !c.ok)
     const reason = `checks failed: ${failed.map(c => c.check).join(', ')}`
@@ -112,7 +114,7 @@ export async function setup(ctx: Ctx, input: SetupInput): Promise<SetupReport> {
   if (!input.apply) {
     const standard = await githubTracker(ctx, repo).applyStandard(false, cfg.baseBranch)
     const plan = await planRepoFiles(ctx, repo, cfg.stacks, input.license, cfg.baseBranch, await ciSteps(ctx, cfg.stacks, found))
-    return { checks, config: cfg, applied: false, ...empty, migrated, standard, files: plan.files, askLicense: plan.askLicense, labels: labelSet().length, next: ['Run setup again with apply true.'], askProject, askLanguage, askDocs, enableWiki, ...(missing.length > 0 ? { analysis: { missing } } : {}) }
+    return { checks, config: cfg, applied: false, ...empty, migrated, standard, files: plan.files, skipped: plan.skipped, askLicense: plan.askLicense, labels: labelSet().length, next: ['Run setup again with apply true.'], askProject, askLanguage, askDocs, enableWiki, ...(missing.length > 0 ? { analysis: { missing } } : {}) }
   }
 
   const plan = await planRepoFiles(ctx, repo, cfg.stacks, input.license, cfg.baseBranch, await ciSteps(ctx, cfg.stacks, found))
@@ -131,13 +133,14 @@ export async function setup(ctx: Ctx, input: SetupInput): Promise<SetupReport> {
   const ticket = await ensureAnalysisTicket(tracker, lacking)
   const next = ['Commit .factory/config.json (chore(factory): add factory config).', 'Run the gate once on the base branch.']
   if (files.length > 0) next.splice(1, 0, `Commit the new project files ${files.map(f => f.path).join(', ')} (chore: add common project files).`)
+  for (const s of plan.skipped) next.push(`Setup skipped ${s.path}: ${s.detail}. ${s.fix}`)
   if (ticket !== undefined) next.push(`Issue #${ticket.number} introduces the static analysis of ${missing.join(', ')}. It goes through the pipeline like any ticket.`)
   const edit = enableWiki ? await ctx.run(['gh', 'repo', 'edit', repo, '--enable-wiki']) : undefined
   const wiki = edit !== undefined && edit.exitCode !== 0
     ? { check: 'wiki', ok: false, detail: `gh repo edit failed: ${first(edit.stderr)}`, fix: `You need admin rights to turn on the wiki. Open https://github.com/${repo}/settings and turn on Wikis. Then run setup again.` }
     : cfg.docs?.target === 'wiki' ? await wikiCheck(ctx, repo) : undefined
   if (wiki !== undefined && !wiki.ok && wiki.fix !== undefined) next.push(wiki.fix)
-  const report = { checks, config: cfg, applied: true, created, migrated, standard, files, askLicense: plan.askLicense, labels: labels.length, gitignore: true, sweep: swept, next, askProject, askLanguage, askDocs, enableWiki: edit?.exitCode === 0, wiki, ...(ticket !== undefined ? { analysis: { missing, ...ticket } } : {}) }
+  const report = { checks, config: cfg, applied: true, created, migrated, standard, files, skipped: plan.skipped, askLicense: plan.askLicense, labels: labels.length, gitignore: true, sweep: swept, next, askProject, askLanguage, askDocs, enableWiki: edit?.exitCode === 0, wiki, ...(ticket !== undefined ? { analysis: { missing, ...ticket } } : {}) }
   if (cfg.project?.enabled !== true) return report
   const project = await connectProject(ctx, tracker, cfg.project.number)
   if (project.number !== undefined && project.number !== cfg.project.number) {
