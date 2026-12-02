@@ -1,8 +1,9 @@
 import { FactoryError, must } from './exec.ts'
 import { type Migration, migrations } from './migrations/index.ts'
+import { CONFIG_SCHEMA, CONFIG_VERSION, isObj } from './config-schema.ts'
 import type { Ctx, Model, Reviewer, StepName } from './types.ts'
 
-export const CONFIG_VERSION = 1
+export { CONFIG_VERSION, LANGUAGE_ERROR, validLanguage } from './config-schema.ts'
 
 export type StackRef = { id: string; path: string; steps?: Partial<Record<StepName, string>> }
 type Models = Partial<Record<Reviewer, Model>>
@@ -27,127 +28,53 @@ export type Config = {
   queue?: { hold?: boolean }
 }
 
-const MODELS: readonly string[] = ['haiku', 'sonnet', 'opus', 'fable']
-const REVIEWERS: readonly string[] = ['code', 'security', 'ux', 'ui']
-const STEPS: readonly string[] = ['install', 'format', 'lint', 'typecheck', 'build', 'test', 'audit', 'start']
-// The language reaches prompts, so it stays a short name with no newline.
-const LANGUAGE = /^\p{L}[\p{L}\p{M} ()-]{0,39}$/u
-export const LANGUAGE_ERROR = 'language must be a short single-line name'
+// Sets a dotted key. Creates the missing parent objects, so the key order follows the schema.
+function put(obj: Record<string, unknown>, key: string, v: unknown): void {
+  const parts = key.split('.')
+  const last = parts.pop()!
+  let cur = obj
+  for (const p of parts) {
+    if (!isObj(cur[p])) cur[p] = {}
+    cur = cur[p] as Record<string, unknown>
+  }
+  cur[last] = v
+}
 
-export function validLanguage(x: unknown): boolean {
-  return typeof x === 'string' && LANGUAGE.test(x)
+function get(obj: Record<string, unknown>, key: string): unknown {
+  let cur: unknown = obj
+  for (const p of key.split('.')) cur = isObj(cur) ? cur[p] : undefined
+  return cur
 }
 
 export function defaultConfig(url: string, baseBranch: string, stacks: StackRef[]): Config {
-  return {
-    version: CONFIG_VERSION,
-    tracker: { type: 'github', url },
-    concurrency: 4,
-    maxRounds: 3,
-    baseBranch,
-    merge: { method: 'merge' },
-    repo: { standard: 1 },
-    stacks,
-    routing: {
-      low: { code: 'haiku' },
-      medium: { code: 'sonnet' },
-      high: { code: 'sonnet', security: 'opus' },
-    },
-    surfaces: {
-      ui: { ux: 'sonnet', ui: 'haiku' },
-      'ui-new': { ux: 'sonnet', ui: 'sonnet' },
-      security: { security: 'opus' },
-      api: { security: 'opus' },
-    },
-    project: { enabled: false },
-    language: 'English',
-    protectedPaths: ['.factory/config.json', '.factory/checks.local.ts'],
+  const given: Record<string, unknown> = { 'tracker.url': url, baseBranch, stacks }
+  const c: Record<string, unknown> = {}
+  for (const e of CONFIG_SCHEMA) {
+    const v = e.key in given ? given[e.key] : e.default
+    if (v !== undefined) put(c, e.key, JSON.parse(JSON.stringify(v)))
   }
-}
-
-function isObj(x: unknown): x is Record<string, unknown> {
-  return typeof x === 'object' && x !== null && !Array.isArray(x)
-}
-
-function posInt(x: unknown): boolean {
-  return typeof x === 'number' && Number.isInteger(x) && x >= 1
-}
-
-function checkModels(errs: string[], path: string, x: unknown): void {
-  if (!isObj(x)) {
-    errs.push(`${path} must be an object`)
-    return
-  }
-  for (const [k, v] of Object.entries(x)) {
-    if (!REVIEWERS.includes(k)) errs.push(`${path}.${k} is not a reviewer`)
-    else if (typeof v !== 'string' || !MODELS.includes(v)) errs.push(`${path}.${k} must be one of ${MODELS.join(', ')}`)
-  }
-}
-
-function isStrings(x: unknown): x is string[] {
-  return Array.isArray(x) && x.every(s => typeof s === 'string')
+  return c as Config
 }
 
 export function validateConfig(x: unknown): string[] {
   if (!isObj(x)) return ['config must be an object']
   const errs: string[] = []
-  if (!posInt(x.version)) errs.push('version must be a positive integer')
-  if (!isObj(x.tracker) || x.tracker.type !== 'github' || typeof x.tracker.url !== 'string' || x.tracker.url === '') {
-    errs.push('tracker must be { type: "github", url }')
-  }
-  if (!posInt(x.concurrency)) errs.push('concurrency must be an integer of 1 or more')
-  if (!posInt(x.maxRounds)) errs.push('maxRounds must be an integer of 1 or more')
-  if (typeof x.baseBranch !== 'string' || x.baseBranch === '') errs.push('baseBranch must be a non-empty string')
-  if (!isObj(x.merge) || x.merge.method !== 'merge') errs.push('merge.method must be "merge"')
-  else if (x.merge.auto !== undefined && typeof x.merge.auto !== 'boolean') errs.push('merge.auto must be a boolean')
-  if (!isObj(x.repo) || typeof x.repo.standard !== 'number') errs.push('repo.standard must be a number')
-  if (!Array.isArray(x.stacks)) errs.push('stacks must be an array')
-  else {
-    x.stacks.forEach((s: unknown, i) => {
-      if (!isObj(s) || typeof s.id !== 'string' || typeof s.path !== 'string') {
-        errs.push(`stacks[${i}] needs id and path`)
-        return
-      }
-      if (s.steps === undefined) return
-      if (!isObj(s.steps)) errs.push(`stacks[${i}].steps must be an object`)
-      else {
-        for (const [k, v] of Object.entries(s.steps)) {
-          if (!STEPS.includes(k)) errs.push(`stacks[${i}].steps.${k} is not a step`)
-          else if (typeof v !== 'string') errs.push(`stacks[${i}].steps.${k} must be a string`)
-        }
-      }
-    })
-  }
-  if (!isObj(x.routing)) errs.push('routing must be an object')
-  else {
-    for (const level of ['low', 'medium', 'high']) checkModels(errs, `routing.${level}`, x.routing[level])
-  }
-  if (!isObj(x.surfaces)) errs.push('surfaces must be an object')
-  else for (const [k, v] of Object.entries(x.surfaces)) checkModels(errs, `surfaces.${k}`, v)
-  if (!isStrings(x.protectedPaths)) errs.push('protectedPaths must be an array of strings')
-  if (x.checks !== undefined && (!isStrings(x.checks) || x.checks.includes(''))) errs.push('checks must be an array of non-empty strings')
-  if (x.project !== undefined) {
-    if (!isObj(x.project)) errs.push('project must be an object')
-    else {
-      if (typeof x.project.enabled !== 'boolean') errs.push('project.enabled must be a boolean')
-      if (x.project.number !== undefined && !posInt(x.project.number)) errs.push('project.number must be an integer of 1 or more')
+  const failed = new Set<string>()
+  for (const e of CONFIG_SCHEMA) {
+    const dot = e.key.lastIndexOf('.')
+    const parent = dot > 0 ? e.key.slice(0, dot) : undefined
+    if (parent !== undefined && (failed.has(parent) || !isObj(get(x, parent)))) {
+      failed.add(e.key)
+      continue
     }
-  }
-  if (x.language !== undefined && !validLanguage(x.language)) errs.push(LANGUAGE_ERROR)
-  if (x.docs !== undefined) {
-    if (!isObj(x.docs)) errs.push('docs must be an object')
-    else {
-      if (x.docs.target !== 'docs' && x.docs.target !== 'wiki') errs.push('docs.target must be "docs" or "wiki"')
-      const p = x.docs.path
-      // The path reaches a later docs step, so it must stay inside the repo.
-      if (p !== undefined && (typeof p !== 'string' || p === '' || p.startsWith('/') || p.split('/').includes('..'))) {
-        errs.push('docs.path must be a relative path')
-      }
+    const v = get(x, e.key)
+    if (v === undefined && e.optional) {
+      failed.add(e.key)
+      continue
     }
-  }
-  if (x.queue !== undefined) {
-    if (!isObj(x.queue)) errs.push('queue must be an object')
-    else if (x.queue.hold !== undefined && typeof x.queue.hold !== 'boolean') errs.push('queue.hold must be a boolean')
+    const found = e.check ? e.check(v) : []
+    if (found.length > 0) failed.add(e.key)
+    errs.push(...found)
   }
   return errs
 }
