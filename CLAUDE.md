@@ -117,7 +117,10 @@ This loads the branch code in that process only.
   With `docs.target: wiki`, the merge sets `docs`. `job_sync` clones
   the wiki into `<jobDir>/wiki`. The documenter reads it and writes `docs.md` with
   one `## Page <Name>.md` section for each changed feature page, and `Home.md` as the index.
-  `job_advance` with `to: done` pushes these pages in one commit, deletes the old
+  `job_sync` also writes `<jobDir>/wiki.tree` (`git ls-tree HEAD` of the clone). When a page of
+  `docs.md` changed on the remote after the clone, `job_advance` with `to: done` pushes nothing and
+  returns state `docs` with a `stale` list, and the documenter runs again on a new clone.
+  Else `job_advance` with `to: done` pushes these pages in one commit, deletes the old
   `Issue-<digits>.md` pages, posts the `<!-- factory:docs -->` comment with the page
   links and the `docs.md` text, and sets `done`.
   A job with the `api` surface routes `probe`: the prober runs `scripts/probe.ts` against

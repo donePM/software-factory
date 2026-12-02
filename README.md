@@ -182,6 +182,8 @@ See [Developing the factory with the factory](#developing-the-factory-with-the-f
    links of the pages and the full `docs.md` text in a `<!-- factory:docs -->` comment.
    With this comment, `job_sync` rebuilds `docs.md` on another machine.
    Then it sets `done` and cleans up. A failed wiki push sets `needs-human`. The merge stays.
+   When another job pushed a page of `docs.md` after the clone, the factory pushes nothing.
+   It clones the wiki again and starts the documenter again.
    `/factory:status` shows the closed job. Fix the cause. Then run
    `/factory:run` without an issue number. The sweep sets `docs` again.
 

@@ -1252,6 +1252,36 @@ test('a failed wiki push moves a docs job to needs-human', async () => {
   }
 })
 
+const LS_TREE = [...GH_GIT, '-C', WIKI, 'ls-tree', 'HEAD']
+const TREE = '100644 blob aaa\tOrders.md\n100644 blob bbb\tHome.md\n100644 blob ccc\tPipeline.md\n'
+
+test('a docs job goes back to the documenter when a page changed on the remote after the clone', async () => {
+  const cases: [string, string[]][] = [
+    ['100644 blob aaa\tOrders.md\n100644 blob bbb\tHome.md\n100644 blob ddd\tPipeline.md\n', []],
+    ['100644 blob xxx\tOrders.md\n100644 blob bbb\tHome.md\n100644 blob ccc\tPipeline.md\n', ['Orders.md']],
+    ['100644 blob ccc\tPipeline.md\n', ['Orders.md', 'Home.md']],
+  ]
+  for (const [now, stale] of cases) {
+    const { ctx, t } = inDocs(DOCS, [{ argv: LS_TREE, result: { stdout: now } }, CHANGED])
+    ctx.files[`${DIR}/wiki.tree`] = TREE
+    const r = await jobAdvance(ctx, t, { issue: 7, to: 'done' })
+    if (stale.length === 0) {
+      expect(r.state).toBe('done')
+      expect(times(ctx, PUSH)).toBe(1)
+      continue
+    }
+    expect(r.state).toBe('docs')
+    expect(r.stale).toEqual(stale)
+    expect(at(ctx, LS_TREE)).toBeGreaterThan(at(ctx, CLONE))
+    expect(at(ctx, COMMIT)).toBe(-1)
+    expect(at(ctx, PUSH)).toBe(-1)
+    expect(t.states).toEqual([])
+    expect(t.comments).toEqual([])
+    expect(ctx.calls).toContainEqual(['rm', '-rf', `${DIR}/docs.md`])
+    expect(ctx.calls).not.toContainEqual(['rm', '-rf', DIR])
+  }
+})
+
 const UI = INTAKE.replace('SURFACES: security', 'SURFACES: ui-new')
 const DESIGN_DIR = `${DIR}/design/round-1`
 const DESIGN_MD = 'STATUS: DONE\n\n## Summary\nTwo drafts.\n\n## Drafts\n### Draft A: One step\n- File: draft-a.html\n![Draft A](draft-a.png)\n\n### Draft B: Two steps\n- File: draft-b.html\n![Draft B](draft-b.png)\n'

@@ -266,6 +266,9 @@ export async function jobSync(ctx: Ctx, t: Tracker, n: number): Promise<SyncResu
     await rmrf(ctx, wiki)
     const r = await wikiGit(ctx, wikiClone(t.repo, wiki))
     if (r.exitCode !== 0) throw new FactoryError('wiki-clone', `the wiki clone failed: ${(r.stderr || r.stdout).trim() || `git exited with ${r.exitCode}`}`, wikiFix(t.repo))
+    // The page blobs of the clone: the push compares them with the remote, so it never overwrites a page that another job pushed after this clone.
+    const tree = await wikiGit(ctx, ['-C', wiki, 'ls-tree', 'HEAD'])
+    if (tree.exitCode === 0) await ctx.fs.write(`${dir}/wiki.tree`, tree.stdout)
   }
 
   let specChanged = false
@@ -288,7 +291,7 @@ export async function jobSync(ctx: Ctx, t: Tracker, n: number): Promise<SyncResu
 }
 
 export type AdvanceInput = { issue: number; to: State; reason?: string; from?: State }
-export type AdvanceResult = { job: Job; state: State; round: number; roundDir: string; reviewers?: Reviewer[]; note?: string; cleanup?: CleanupReport; warnings?: string[]; autoMerge?: true; designDir?: string }
+export type AdvanceResult = { job: Job; state: State; round: number; roundDir: string; reviewers?: Reviewer[]; note?: string; cleanup?: CleanupReport; warnings?: string[]; autoMerge?: true; designDir?: string; stale?: string[] }
 
 const SUPPORTED: State[] = ['spec', 'needs-design', 'fastlane', 'needs-info', 'rejected', 'build', 'review', 'approved', 'needs-human']
 const MENTION = /^[A-Za-z0-9-]+(\[bot\])?$/
@@ -718,10 +721,15 @@ const wikiFix = (repo: string): string => `Open https://github.com/${repo}/wiki 
 const wikiGit = (ctx: Ctx, args: string[]) => ctx.run([...WIKI_GIT, ...args], { env: { GIT_TERMINAL_PROMPT: '0' }, timeoutMs: WIKI_TIMEOUT_MS })
 const wikiClone = (repo: string, wiki: string): string[] => ['clone', '--depth', '1', `https://github.com/${repo}.wiki.git`, wiki]
 
+// Name to blob, from the lines "<mode> <type> <blob>\t<name>" of git ls-tree.
+const blobs = (tree: string): Map<string, string> =>
+  new Map(tree.split('\n').filter(l => l.includes('\t')).map(l => [l.slice(l.indexOf('\t') + 1), l.slice(0, l.indexOf('\t')).split(' ')[2] ?? '']))
+
 // The page names passed the name rule of parseDocs. Only the fixed Issue-<digits>.md pattern deletes a page.
 // The documenter can change its clone in <jobDir>/wiki, so the push uses a separate fresh clone.
 // shortcut: no retry when two docs jobs push at the same time, upgrade when parallel docs jobs often collide.
-async function publishWiki(ctx: Ctx, repo: string, n: number, wiki: string, pages: Page[]): Promise<void> {
+// Returns the pages of docs.md that changed on the remote after the clone of job_sync (base: its ls-tree), and pushes nothing then.
+async function publishWiki(ctx: Ctx, repo: string, n: number, wiki: string, pages: Page[], base: string | null): Promise<string[]> {
   const fixes: Record<string, string> = {
     clone: wikiFix(repo),
     push: `Run gh auth status. gh must be logged in with the repo scope and you need write access to ${repo}. ${RETRY}`,
@@ -735,13 +743,20 @@ async function publishWiki(ctx: Ctx, repo: string, n: number, wiki: string, page
   }
   await rmrf(ctx, wiki)
   await git(wikiClone(repo, wiki))
+  if (base !== null) {
+    const was = blobs(base)
+    const now = blobs(await git(['-C', wiki, 'ls-tree', 'HEAD']))
+    const stale = [...new Set(pages.map(p => p.name))].filter(p => was.get(p) !== now.get(p))
+    if (stale.length > 0) return stale
+  }
   const old = (await ctx.fs.list(wiki)).filter(f => ISSUE_PAGE.test(f)).sort()
   if (old.length > 0) await git(['-C', wiki, 'rm', '--quiet', '--', ...old])
   for (const p of pages) await ctx.fs.write(`${wiki}/${p.name}`, `${p.text}\n`)
-  if ((await git(['-C', wiki, 'status', '--porcelain'])).trim() === '') return
+  if ((await git(['-C', wiki, 'status', '--porcelain'])).trim() === '') return []
   await git(['-C', wiki, 'add', '--', ...new Set(pages.map(p => p.name))])
   await git(['-C', wiki, 'commit', '-m', `docs(wiki): document #${n}`, '-m', `Refs: #${n}`])
   await git(['-C', wiki, 'push', 'origin', 'HEAD'])
+  return []
 }
 
 // The PR is merged already: a failed push stops the job, and the merge stays.
@@ -752,13 +767,19 @@ async function advanceDocs(ctx: Ctx, t: Tracker, job: Job, ticket: Ticket): Prom
   if (docs.status !== 'DONE' || docs.pages.length === 0 || docs.pages.some(p => p.text === '')) {
     throw new FactoryError('docs-not-done', 'docs.md must start with "STATUS: DONE" and have at least one "## Page <Name>.md" with text', 'The documenter must finish first.')
   }
+  let stale: string[]
   try {
-    await publishWiki(ctx, t.repo, n, `${job.jobDir}/wiki-push`, docs.pages)
+    stale = await publishWiki(ctx, t.repo, n, `${job.jobDir}/wiki-push`, docs.pages, await readIfExists(ctx, `${job.jobDir}/wiki.tree`))
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)
     await t.comment(n, `Factory stopped: ${msg}${msg.includes('\nFix: ') ? '' : `\n\nFix the cause. ${RETRY}`}`)
     await moveJob(t, job, 'needs-human')
     return done(job, 'needs-human')
+  }
+  // The documenter wrote these pages from an old clone: it must write docs.md again from a new clone.
+  if (stale.length > 0) {
+    await rmrf(ctx, `${job.jobDir}/docs.md`)
+    return done(job, 'docs', { stale })
   }
   // jobSync rebuilds docs.md from the text after the link line.
   // shortcut: no guard for a docs.md over the GitHub comment limit, upgrade when a page reaches the limit.

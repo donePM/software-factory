@@ -324,7 +324,9 @@ Read the first line of `docs.md`.
   feature pages of `docs.md` in one commit, deletes the old `Issue-<digits>.md` pages,
   posts the `<!-- factory:docs -->` comment with the page links and `docs.md`, sets `done`, and
   cleans up. If the result state is `needs-human`, a wiki git step failed.
-  Start nothing.
+  Start nothing. If the result state is `docs` with a `stale` list, another job
+  pushed these pages after the clone, and the tool pushed nothing. Call `job_sync`.
+  Start `factory:documenter` with `<jobDir>` again.
 - `STATUS: BLOCKED`: call `job_advance` with `to: needs-human` and the reason
   from its `## Summary`.
 

@@ -55,7 +55,8 @@ const okGit: Reply[] = [{ argv: ['git', 'ls-remote'], result: { exitCode: 2 } },
 const GH_GIT = ['git', '-c', 'credential.helper=', '-c', 'credential.helper=!gh auth git-credential']
 const WIKI = `${DIR}/wiki`
 const WIKI_CLONE = [...GH_GIT, 'clone', '--depth', '1', 'https://github.com/a/b.wiki.git', WIKI]
-const WIKI_OK: Reply[] = [{ argv: ['rm', '-rf', WIKI] }, { argv: WIKI_CLONE }]
+const WIKI_TREE = [...GH_GIT, '-C', WIKI, 'ls-tree', 'HEAD']
+const WIKI_OK: Reply[] = [{ argv: ['rm', '-rf', WIKI] }, { argv: WIKI_CLONE }, { argv: WIKI_TREE, result: { stdout: '100644 blob aaa\tHome.md\n' } }]
 const createReplies: Reply[] =[{ argv: ['git', 'rev-parse', 'origin/main'], result: { stdout: `${SHA}\n` } }, ...okGit]
 
 const parseFails = (text: string, key: string): void => {
@@ -457,6 +458,8 @@ test('jobSync clones the wiki for a docs job', async () => {
   expect(rm).toBeGreaterThan(add)
   expect(clone).toBeGreaterThan(rm)
   expect(runs[clone]?.env).toEqual({ GIT_TERMINAL_PROMPT: '0' })
+  expect(ctx.calls.findIndex(c => c.join(' ') === WIKI_TREE.join(' '))).toBeGreaterThan(clone)
+  expect(ctx.files[`${DIR}/wiki.tree`]).toBe('100644 blob aaa\tHome.md\n')
 
   const failed = fakeCtx({ files: { ...restoreFiles(), [WT]: '' }, replies: [{ argv: WIKI_CLONE, result: { exitCode: 128, stderr: 'fatal: repository not found\n' } }, ...WIKI_OK] })
   let err: unknown
