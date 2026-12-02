@@ -22,9 +22,41 @@ test('parseIntake rejects a missing RISK line', async () => {
   })
 })
 
-test('parseIntake rejects fastlane for now', async () => {
+const PLAN = '\n## Fastlane plan\n1. Fix the typo.\nAbort when more than one file changes.\n'
+
+test('parseIntake accepts fastlane at risk low with a fastlane plan', () => {
+  expect(parseIntake(head('ACCEPT', 'low', 'none', 'fastlane') + PLAN)).toEqual({
+    decision: 'ACCEPT', risk: 'low', surfaces: [], lane: 'fastlane',
+  })
+  expect(parseIntake(head('ACCEPT', 'low', 'ui', 'fastlane') + PLAN).lane).toBe('fastlane')
+})
+
+test('parseIntake refuses fastlane above risk low', async () => {
+  for (const risk of ['medium', 'high']) {
+    await expect(bad(head('ACCEPT', risk, 'none', 'fastlane') + PLAN)).rejects.toMatchObject({
+      code: 'bad-intake', message: 'LANE: fastlane needs RISK: low',
+    })
+  }
+})
+
+test('parseIntake refuses fastlane with a ui-new, security or api surface', async () => {
+  for (const s of ['ui-new', 'security', 'api', 'ui, api']) {
+    await expect(bad(head('ACCEPT', 'low', s, 'fastlane') + PLAN)).rejects.toMatchObject({
+      code: 'bad-intake', message: expect.stringContaining('LANE: fastlane does not allow the surface'),
+    })
+  }
+})
+
+test('parseIntake refuses fastlane without a fastlane plan', async () => {
   await expect(bad(head('ACCEPT', 'low', 'none', 'fastlane'))).rejects.toMatchObject({
-    code: 'bad-intake', message: 'fastlane is not available yet',
+    code: 'bad-intake', message: 'LANE: fastlane needs a non-empty "## Fastlane plan"',
+  })
+  await expect(bad(head('ACCEPT', 'low', 'none', 'fastlane') + '\n## Fastlane plan\n\n')).rejects.toMatchObject({ code: 'bad-intake' })
+})
+
+test('parseIntake refuses an unknown lane', async () => {
+  await expect(bad(head('ACCEPT', 'low', 'none', 'express'))).rejects.toMatchObject({
+    code: 'bad-intake', message: 'LANE must be regular or fastlane, got "express"',
   })
 })
 

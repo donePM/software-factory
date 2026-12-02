@@ -42,7 +42,7 @@ The first four lines are machine-readable. Write them exactly in this order:
 1. `DECISION: ACCEPT`, `DECISION: NEEDS-INFO`, or `DECISION: REJECT`.
 2. `RISK: low`, `RISK: medium`, or `RISK: high`.
 3. `SURFACES:` and a comma-separated list, or `SURFACES: none`.
-4. `LANE: regular`. Always write `regular`.
+4. `LANE: regular` or `LANE: fastlane`. See `## Lane`.
 
 Then write `## Summary`: what the issue asks for, in two or three sentences.
 Then write `## Scope` with `- In:` and `- Out:` lines.
@@ -70,6 +70,22 @@ Write each surface that the change touches:
 - `api`: a new or changed endpoint.
 
 Write `none` when no surface applies. Never write `none` with other surfaces.
+
+## Lane
+Write `LANE: fastlane` only when all of these are true:
+- The decision is ACCEPT.
+- The risk is `low`.
+- No surface is `ui-new`, `security`, or `api`.
+- The work is very small: a typo, a text change, a version bump, one constant,
+  or a clear one-line fix. Or it needs no code: for example, labels to create.
+
+In all other cases, write `LANE: regular`.
+
+For `LANE: fastlane`, add `## Fastlane plan` after `## Scope`.
+Write the steps as a numbered list, with the files that each step changes.
+Then write `Abort when:` and the conditions that stop the plan.
+For example: more files change than the plan names, or a test fails.
+The tool refuses a fastlane intake without a plan.
 
 ## Examples
 ACCEPT:

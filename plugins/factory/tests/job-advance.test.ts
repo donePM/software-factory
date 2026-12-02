@@ -118,6 +118,24 @@ test('spec requires DECISION: ACCEPT', async () => {
   expect(t.states).toEqual([])
 })
 
+const FAST = 'DECISION: ACCEPT\nRISK: low\nSURFACES: none\nLANE: fastlane\n\n## Summary\nFix a typo.\n\n## Fastlane plan\n1. Fix it.\n'
+
+test('fastlane needs an ACCEPT intake with LANE: fastlane', async () => {
+  const regular = setup('intake')
+  await rejects(jobAdvance(regular.ctx, regular.t, { issue: 7, to: 'fastlane' }), 'intake-not-fastlane')
+  const info = setup('intake', {}, { [`${DIR}/intake.md`]: FAST.replace('ACCEPT', 'NEEDS-INFO') })
+  await rejects(jobAdvance(info.ctx, info.t, { issue: 7, to: 'fastlane' }), 'intake-not-fastlane')
+  expect([...regular.t.states, ...info.t.states]).toEqual([])
+})
+
+test('fastlane posts the intake comment and sets the fastlane state', async () => {
+  const { ctx, t } = setup('intake', {}, { [`${DIR}/intake.md`]: FAST })
+  const r = await jobAdvance(ctx, t, { issue: 7, to: 'fastlane' })
+  expect(r.state).toBe('fastlane')
+  expect(t.comments.find(c => c.name === 'intake')!.body).toContain('## Fastlane plan')
+  expect(t.states).toEqual(['fastlane'])
+})
+
 test('spec writes the route into job.md and the intake comment', async () => {
   const { ctx, t } = setup('intake', { route: {} })
   const r = await jobAdvance(ctx, t, { issue: 7, to: 'spec' })

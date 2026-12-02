@@ -35,6 +35,11 @@ test('needs-human, approved and needs-info may go to rejected', () => {
   for (const s of ['spec', 'build', 'review', 'docs', 'fastlane'] as const) expect(canTransition(s, 'rejected')).toBe(false)
 })
 
+test('intake may go to fastlane', () => {
+  expect(canTransition('intake', 'fastlane')).toBe(true)
+  expect(TRANSITIONS.intake).toEqual(['spec', 'fastlane', 'needs-info', 'rejected', 'needs-human'])
+})
+
 test('transitions without a forward path are rejected', () => {
   expect(canTransition('fastlane', 'spec')).toBe(false)
   expect(canTransition('approved', 'docs')).toBe(false)
@@ -57,7 +62,7 @@ test('docs leads to done or needs-human', () => {
 
 test('the table matches the bootstrap plan', () => {
   expect(TRANSITIONS.backlog).toEqual(['intake'])
-  expect(TRANSITIONS.intake).toEqual(['spec', 'needs-info', 'rejected', 'needs-human'])
+  expect(TRANSITIONS.intake).toEqual(['spec', 'fastlane', 'needs-info', 'rejected', 'needs-human'])
   expect(TRANSITIONS['needs-info']).toEqual(['intake', 'rejected'])
   expect(TRANSITIONS.spec).toEqual(['build', 'needs-human'])
   expect(TRANSITIONS.build).toEqual(['review', 'needs-human'])

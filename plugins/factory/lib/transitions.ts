@@ -3,7 +3,7 @@ import type { State } from './types.ts'
 
 export const TRANSITIONS: Record<State | 'backlog', State[]> = {
   backlog: ['intake'],
-  intake: ['spec', 'needs-info', 'rejected', 'needs-human'],
+  intake: ['spec', 'fastlane', 'needs-info', 'rejected', 'needs-human'],
   'needs-info': ['intake', 'rejected'],
   fastlane: ['needs-human'],
   spec: ['build', 'needs-human'],

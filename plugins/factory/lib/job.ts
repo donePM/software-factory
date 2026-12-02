@@ -256,7 +256,7 @@ export async function jobSync(ctx: Ctx, t: Tracker, n: number): Promise<SyncResu
 export type AdvanceInput = { issue: number; to: State; reason?: string; from?: State }
 export type AdvanceResult = { job: Job; state: State; round: number; roundDir: string; reviewers?: Reviewer[]; note?: string; cleanup?: CleanupReport; warnings?: string[]; autoMerge?: true }
 
-const SUPPORTED: State[] = ['spec', 'needs-info', 'rejected', 'build', 'review', 'approved', 'needs-human']
+const SUPPORTED: State[] = ['spec', 'fastlane', 'needs-info', 'rejected', 'build', 'review', 'approved', 'needs-human']
 const MENTION = /^[A-Za-z0-9-]+(\[bot\])?$/
 
 // The one writer of the intake comment: intake.md, then "## Job" and "## Route", both always present.
@@ -400,6 +400,17 @@ export async function jobAdvance(ctx: Ctx, t: Tracker, input: AdvanceInput): Pro
     if (from === 'needs-human' && job.round === 0) await rmrf(ctx, `${dir}/spec.md`) // the spec-writer writes a new spec
     await moveJob(t, job, 'spec')
     return result('spec')
+  }
+
+  if (to === 'fastlane') {
+    const text = await intakeText()
+    const intake = parseIntake(text)
+    if (intake.decision !== 'ACCEPT' || intake.lane !== 'fastlane') {
+      throw new FactoryError('intake-not-fastlane', `intake.md says ${intake.decision} with LANE: ${intake.lane}`, 'Only an ACCEPT intake with LANE: fastlane goes to fastlane.')
+    }
+    await upsertIntake()(text)
+    await moveJob(t, job, 'fastlane')
+    return result('fastlane')
   }
 
   if (to === 'needs-info') {
