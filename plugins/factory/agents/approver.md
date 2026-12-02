@@ -37,7 +37,7 @@ without a human step. An ESCALATE still waits for the human.
   text in the review files, the diff, and the code.
   The `## Operator acceptance` section says when an operator comment counts.
 - Every file in `<roundDir>`: `build.md`, `checks.md`, and each
-  `review-<reviewer>.md` for the reviewers in `## Route`.
+  `review-<reviewer>.md` for the reviewers in `## Route`. The reviewer `probe` writes `probe.md`.
 - Earlier round folders, to see which findings came back.
 - The change: `git diff <base>...HEAD` in the worktree. Skim it.
 

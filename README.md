@@ -160,7 +160,10 @@ See [Developing the factory with the factory](#developing-the-factory-with-the-f
 4. **Review.** The reviewers that fit the change (code, security, ux, ui) run
    in parallel. The security reviewer checks the diff against OWASP ASVS 5.0
    level 1 and 2 (`plugins/factory/asvs.md`) and names the ASVS ID in each
-   finding. A `CHANGES` verdict starts a new build round, up to
+   finding. A job with the `api` surface also gets the prober: it starts the
+   service on `127.0.0.1` at the job port, runs a load and abuse test
+   (`plugins/factory/scripts/probe.ts`), and writes `probe.md`. It counts as a
+   review. A `CHANGES` verdict starts a new build round, up to
    `maxRounds` (default 3).
 5. **Decide.** The approver recommends `APPROVE` (the PR becomes ready) or
    `ESCALATE` (`needs-human`, with a question on the PR). It never merges.
@@ -279,7 +282,7 @@ plugins/factory/
   .claude-plugin/plugin.json
   pipeline.md                # the main session's event loop, read by /factory:run
   skills/{setup,config,add,plan,audit,run,choose,review,feedback,answer,status,approve,merge,reject}/SKILL.md
-  agents/*.md                # intake, fastlane, spec-writer, designer, builder, 4 reviewers, approver, gate-runner, merger, documenter, planner, auditor
+  agents/*.md                # intake, fastlane, spec-writer, designer, builder, 4 reviewers, prober, approver, gate-runner, merger, documenter, planner, auditor
   hooks/tools.ts             # registers the mcp__factory__* tools
   lib/                       # tool logic, stacks, config migrations
   tests/                     # claude plugin test plugins/factory

@@ -528,6 +528,16 @@ test('approved waits for all routed reviews', async () => {
   expect(t.states).toEqual([])
 })
 
+test('an api job waits for probe.md before the approver', async () => {
+  const route = { code: 'sonnet' as const, probe: 'sonnet' as const }
+  const waits = inReview({ [`${DIR}/round-1/review-code.md`]: rv('PASS'), [`${DIR}/round-1/review-probe.md`]: rv('PASS'), [`${DIR}/decision.md`]: APPROVE }, {}, { route })
+  await expect(jobAdvance(waits.ctx, waits.t, { issue: 7, to: 'approved' })).rejects.toMatchObject({ code: 'reviews-missing', message: 'These review files are missing: probe.' })
+  const changes = inReview({ [`${DIR}/round-1/review-code.md`]: rv('PASS'), [`${DIR}/round-1/probe.md`]: rv('CHANGES', 'p95 above 2 s') }, {}, { route })
+  expect((await jobAdvance(changes.ctx, changes.t, { issue: 7, to: 'build' })).state).toBe('build')
+  const pass = inReview({ [`${DIR}/round-1/review-code.md`]: rv('PASS'), [`${DIR}/round-1/probe.md`]: rv('PASS'), [`${DIR}/decision.md`]: APPROVE }, {}, { route })
+  expect((await jobAdvance(pass.ctx, pass.t, { issue: 7, to: 'approved' })).state).toBe('approved')
+})
+
 test('approved with an empty Route is refused', async () => {
   const r = inReview({ [`${DIR}/decision.md`]: APPROVE }, {}, { route: {} })
   await expect(jobAdvance(r.ctx, r.t, { issue: 7, to: 'approved' })).rejects.toMatchObject({ code: 'no-route', fix: 'Call job_advance with to: spec again.' })

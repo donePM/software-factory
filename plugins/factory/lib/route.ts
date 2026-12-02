@@ -18,8 +18,13 @@ export function route(i: Intake, cfg: Config): Route {
   merge(out, cfg.routing[i.risk])
   for (const s of i.surfaces) merge(out, cfg.surfaces[s])
   out.code ??= 'sonnet'
+  // An api job gets the prober: a load and abuse test on 127.0.0.1 that counts as a review.
+  if (i.surfaces.includes('api')) out.probe ??= 'sonnet'
   return out
 }
+
+// The file of a routed reviewer in the round folder. The prober writes probe.md.
+export const reviewFile = (r: Reviewer): string => r === 'probe' ? 'probe.md' : `review-${r}.md`
 
 // A ui-new surface (a new page, dialog, or flow) gets HTML drafts from the designer before the spec.
 export function needsDesign(i: Intake): boolean {

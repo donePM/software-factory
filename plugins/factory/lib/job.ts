@@ -9,7 +9,7 @@ import { followState } from './assignee.ts'
 import { gateJob, passedAt } from './gatejob.ts'
 import { parseIntake } from './intake.ts'
 import { parseDecision, parseReview } from './review.ts'
-import { needsDesign, route } from './route.ts'
+import { needsDesign, reviewFile, route } from './route.ts'
 import type { AssetsResult } from './assets.ts'
 import { uploadAssets } from './assets.ts'
 import { choiceFile, DEFAULT_DESIGN_ROUNDS, designComment, designDirOf, designOf, replyOf, withChoice } from './design.ts'
@@ -330,7 +330,7 @@ async function readReviews(ctx: Ctx, job: Job, roundDir: string): Promise<Review
   if (reviewers.length === 0) throw new FactoryError('no-route', 'job.md has an empty Route', 'Call job_advance with to: spec again.')
   const out: Reviews = { missing: [], parsed: {} }
   for (const r of reviewers) {
-    const text = await readIfExists(ctx, `${roundDir}/review-${r}.md`)
+    const text = await readIfExists(ctx, `${roundDir}/${reviewFile(r)}`)
     if (text === null) out.missing.push(r)
     else out.parsed[r] = parseReview(text)
   }
@@ -345,8 +345,8 @@ export async function roundSummary(ctx: Ctx, job: Job, roundDir: string, upload:
   const checks = await readIfExists(ctx, `${roundDir}/checks.md`)
   const gate = /^VERDICT: (PASS|FAIL)$/m.exec(checks?.split(/\r\n|\r|\n/, 1)[0] ?? '')?.[1] ?? 'missing'
   const lines = [`Round ${job.round}`, '', `Gate: ${gate}`]
-  for (const r of Object.keys(job.route)) {
-    const text = await readIfExists(ctx, `${roundDir}/review-${r}.md`)
+  for (const r of Object.keys(job.route) as Reviewer[]) {
+    const text = await readIfExists(ctx, `${roundDir}/${reviewFile(r)}`)
     if (text === null) {
       lines.push(`- ${r}: missing`)
       continue

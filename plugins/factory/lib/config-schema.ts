@@ -22,7 +22,7 @@ export type ConfigEntry = {
 
 export const TRUSTED_BOTS: readonly string[] = ['dependabot[bot]', 'renovate[bot]']
 const MODELS: readonly string[] = ['haiku', 'sonnet', 'opus', 'fable']
-const REVIEWERS: readonly string[] = ['code', 'security', 'ux', 'ui']
+const REVIEWERS: readonly string[] = ['code', 'security', 'ux', 'ui', 'probe']
 const STEPS: readonly string[] = ['install', 'format', 'lint', 'typecheck', 'build', 'test', 'audit', 'start']
 // The language reaches prompts, so it stays a short name with no newline.
 const LANGUAGE = /^\p{L}[\p{L}\p{M} ()-]{0,39}$/u
@@ -242,7 +242,7 @@ export const CONFIG_SCHEMA: readonly ConfigEntry[] = [
   {
     key: 'surfaces',
     type: 'object',
-    description: 'Extra reviewers and their models for each surface that intake names (ui, ui-new, security, api).',
+    description: 'Extra reviewers and their models for each surface that intake names (ui, ui-new, security, api). An api job always gets the prober (probe), default model sonnet.',
     default: {
       ui: { ux: 'sonnet', ui: 'haiku' },
       'ui-new': { ux: 'sonnet', ui: 'sonnet' },

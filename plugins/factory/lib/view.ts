@@ -3,6 +3,7 @@ import { appendLog, lastTime, readLog } from './ghlog.ts'
 import type { Config } from './config.ts'
 import { githubTracker, repoFromUrl } from './github.ts'
 import { fieldOf, jobDir, parseRoute } from './jobfile.ts'
+import { reviewFile } from './route.ts'
 import { commandOf, hintOf, statusData } from './status.ts'
 import type { StatusData } from './status.ts'
 import type { Ctx, Reviewer } from './types.ts'
@@ -64,7 +65,7 @@ async function jobRound(ctx: Ctx, n: number): Promise<JobRound> {
   if (!Number.isInteger(round) || round < 1) return { round: null, reviewsDone: [] }
   const reviewsDone: Reviewer[] = []
   for (const r of Object.keys(parseRoute(md) ?? {}) as Reviewer[]) {
-    if (await ctx.fs.exists(`${dir}/round-${round}/review-${r}.md`)) reviewsDone.push(r)
+    if (await ctx.fs.exists(`${dir}/round-${round}/${reviewFile(r)}`)) reviewsDone.push(r)
   }
   return { round, reviewsDone }
 }

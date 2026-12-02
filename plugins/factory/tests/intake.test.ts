@@ -107,13 +107,20 @@ test('route ranks fable above opus', () => {
   expect(route(intake('high', ['api']), c).security).toBe('fable')
 })
 
+test('route api adds the prober, default sonnet', () => {
+  expect(route(intake('low', ['api']), cfg).probe).toBe('sonnet')
+  expect(route(intake('low', ['ui']), cfg).probe).toBeUndefined()
+  const c = { ...cfg, surfaces: { api: { probe: 'opus' as const } } }
+  expect(route(intake('low', ['api']), c).probe).toBe('opus')
+})
+
 test('route always includes code, default sonnet', () => {
   const c = { ...cfg, routing: { ...cfg.routing, low: {} } }
   expect(route(intake('low', []), c)).toEqual({ code: 'sonnet' })
 })
 
 test('route ignores a surface that the config does not know', () => {
-  expect(route(intake('low', ['api']), { ...cfg, surfaces: {} })).toEqual({ code: 'haiku' })
+  expect(route(intake('low', ['ui']), { ...cfg, surfaces: {} })).toEqual({ code: 'haiku' })
 })
 
 test('needsDesign is true only for a ui-new surface', () => {

@@ -31,7 +31,7 @@ export const branchName = (n: number): string => `factory/${n}`
 export const jobPort = (n: number): number => 20000 + (n % 20000)
 
 const SHA40 = /^[0-9a-f]{40}$/
-const REVIEWERS: readonly string[] = ['code', 'security', 'ux', 'ui']
+const REVIEWERS: readonly string[] = ['code', 'security', 'ux', 'ui', 'probe']
 const MODELS: readonly string[] = ['haiku', 'sonnet', 'opus', 'fable']
 
 // Reads a "- Key: value" line. An empty value counts as missing.

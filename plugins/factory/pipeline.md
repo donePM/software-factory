@@ -51,14 +51,18 @@ root as `<root>`. `<jobDir>` is `<root>/.factory/jobs/<n>`. `<roundDir>` is
 | gate | `factory:gate-runner` | `<roundDir>` | `<roundDir>/checks.md` |
 | fastlane gate | `factory:gate-runner` | `<jobDir>/fastlane` | `<jobDir>/fastlane/checks.md` |
 | review | `factory:<r>-reviewer` | `<jobDir>` `<roundDir>` | `<roundDir>/review-<r>.md` |
+| probe | `factory:prober` | `<jobDir>` `<roundDir>` | `<roundDir>/probe.md` |
 | decision | `factory:approver` | `<jobDir>` `<roundDir>` | `<jobDir>/decision.md` |
 | docs | `factory:documenter` | `<jobDir>` | `<jobDir>/docs.md` |
 
-- `<r>` is a reviewer from `## Route` in `job.md`: `code`, `security`, `ux` or
-  `ui`. Start only the routed reviewers.
+- `<r>` is a reviewer from `## Route` in `job.md`: `code`, `security`, `ux`,
+  `ui` or `probe`. Start only the routed reviewers.
+- The reviewer `probe` is the agent `factory:prober`. Its review file is
+  `<roundDir>/probe.md`. It counts as a review file in all rules below.
 - Give each reviewer the `model` from its `## Route` line. For example,
   `- code: sonnet` gives `factory:code-reviewer` the model `sonnet`.
 - Give `factory:security-reviewer` a third line: the absolute path of `asvs.md` next to `pipeline.md`.
+- Give `factory:prober` a third line: the absolute path of `scripts/probe.ts` next to `pipeline.md`.
 - Give each agent a description with the step and the issue, for example
   `build #42`. Use it to find the job when the notification comes.
 - Give `factory:gate-runner` exactly one line, `<roundDir>`. In the state

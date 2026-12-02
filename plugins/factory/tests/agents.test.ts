@@ -582,7 +582,7 @@ test('skills pass the priority that the operator names', () => {
   }
 })
 
-const JOB_LANGUAGE = block(['agents/approver.md', 'agents/builder.md', 'agents/code-reviewer.md', 'agents/designer.md', 'agents/documenter.md', 'agents/intake.md', 'agents/security-reviewer.md', 'agents/spec-writer.md', 'agents/ui-reviewer.md', 'agents/ux-reviewer.md'], 'Read the **Language**', 'Use the active')
+const JOB_LANGUAGE = block(['agents/approver.md', 'agents/builder.md', 'agents/code-reviewer.md', 'agents/designer.md', 'agents/documenter.md', 'agents/intake.md', 'agents/prober.md', 'agents/security-reviewer.md', 'agents/spec-writer.md', 'agents/ui-reviewer.md', 'agents/ux-reviewer.md'], 'Read the **Language**', 'Use the active')
 
 const sentences = (block: string) => block.split('\n').join(' ').split(/(?<=[.?!])\s+/)
 
@@ -1137,4 +1137,21 @@ test('designer writes 2 or 3 drafts, each with an HTML file and a screenshot', (
   expect(body).toContain('1280x800')
   expect(body).toContain('390x844')
   expect(body).toContain('Do not install anything')
+})
+
+const PROBER_FRONTMATTER = block(['agents/prober.md'], '---', '---')
+
+test('prober tests only 127.0.0.1 and writes probe.md as a review', () => {
+  expect(PROBER_FRONTMATTER).toContain('name: prober')
+  expect(PROBER_FRONTMATTER).not.toMatch(/tools:.*\b(Edit|mcp__)/)
+  const body = TEXTS['agents/prober.md']
+  for (const s of ['`<roundDir>/probe.md`', '127.0.0.1', '`Port`', 'scripts/probe.ts', 'VERDICT: PASS|CHANGES', '## Findings', 'No case, no finding.', 'Stop the service']) {
+    expect([s, body.includes(s)]).toEqual([s, true])
+  }
+})
+
+test('pipeline starts factory:prober for a routed probe and waits for probe.md', () => {
+  const p = TEXTS['pipeline.md']
+  expect(p).toContain('`factory:prober`')
+  expect(p).toContain('`<roundDir>/probe.md`')
 })

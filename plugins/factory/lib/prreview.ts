@@ -6,7 +6,7 @@ import { renderIssue } from './issue-file.ts'
 import { inert } from './job.ts'
 import { fieldOf, parseRoute, renderJob } from './jobfile.ts'
 import { parseReview } from './review.ts'
-import { route } from './route.ts'
+import { reviewFile, route } from './route.ts'
 import type { Tracker } from './tracker.ts'
 import type { Ctx, Model, Reviewer } from './types.ts'
 
@@ -64,7 +64,7 @@ export async function reviewPost(ctx: Ctx, t: Tracker, pr: number): Promise<Revi
     throw new FactoryError('no-review', `${dir} holds no PR review`, `Run /factory:review ${pr} first.`)
   }
   const reviewers = Object.keys(r) as Reviewer[]
-  const texts = await Promise.all(reviewers.map(x => ctx.fs.read(`${dir}/round-1/review-${x}.md`).catch(() => null)))
+  const texts = await Promise.all(reviewers.map(x => ctx.fs.read(`${dir}/round-1/${reviewFile(x)}`).catch(() => null)))
   const missing = reviewers.filter((_, i) => texts[i] === null)
   if (missing.length > 0) {
     throw new FactoryError('reviews-missing', `These review files are missing: ${missing.join(', ')}.`, 'Wait for every routed reviewer to finish.')

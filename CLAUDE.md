@@ -95,7 +95,7 @@ This loads the branch code in that process only.
   (`CronCreate`) checks it every 10 minutes until the operator asks to stop
   (`CronDelete`) or the session ends.
 - `plugins/factory/agents/*.md`: `intake`, `fastlane`, `spec-writer`, `builder`, the
-  `code|security|ux|ui` reviewers, `approver`, `gate-runner`, `merger`,
+  `code|security|ux|ui` reviewers, `prober`, `approver`, `gate-runner`, `merger`,
   `documenter`, `planner`, `designer`, and `auditor`. The designer writes 2-3 HTML drafts with screenshots for a `ui-new` job in `<jobDir>/design/round-<N>` when `job_advance` with `to: spec` returns `designDir`. `job_advance` with `to: needs-design` uploads the screenshots and upserts the `<!-- factory:design -->` comment. The operator picks a draft with `/factory:choose <n> <draft>` (comment `/choose <X>`) or comments feedback for the next round, up to `design.maxRounds` (default 2). The choice goes to `<jobDir>/design/choice.md`, which the spec-writer reads. The planner reads `<planDir>/idea.md` and writes
   `<planDir>/product.md` with ordered slices. `/factory:plan <idea>` starts it.
   The `plan_create` tool writes `idea.md`, and `plan_feedback` adds a `## Feedback K`
@@ -120,6 +120,8 @@ This loads the branch code in that process only.
   `job_advance` with `to: done` pushes these pages in one commit, deletes the old
   `Issue-<digits>.md` pages, posts the `<!-- factory:docs -->` comment with the page
   links and the `docs.md` text, and sets `done`.
+  A job with the `api` surface routes `probe`: the prober runs `scripts/probe.ts` against
+  `127.0.0.1` on the job port and writes `round-N/probe.md`, which counts as a routed review.
   Models and tools are set in their frontmatter; reviewer models come from
   `## Route` in `job.md`.
 - Skills (`/factory:setup|config|add|plan|audit|run|choose|review|feedback|answer|status|approve|merge|reject|release`) are thin entry points.

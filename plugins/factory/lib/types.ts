@@ -5,7 +5,7 @@ export type State =
   | 'intake' | 'needs-info' | 'fastlane' | 'spec' | 'needs-design' | 'build'
   | 'review' | 'needs-human' | 'approved' | 'docs' | 'done' | 'rejected'
 export type Model = 'haiku' | 'sonnet' | 'opus' | 'fable'
-export type Reviewer = 'code' | 'security' | 'ux' | 'ui'
+export type Reviewer = 'code' | 'security' | 'ux' | 'ui' | 'probe'
 
 export type RunOpts = { cwd?: string; stdin?: string; timeoutMs?: number; env?: Record<string, string> }
 export type RunResult = { exitCode: number; stdout: string; stderr: string }
