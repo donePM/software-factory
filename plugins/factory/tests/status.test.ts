@@ -202,9 +202,9 @@ test('the header shows running over concurrency even when running exceeds it', (
   expect(statusText('o/r', Q({ running, slots: 0 }), {}, 2)).toContain('Factory · o/r  3/2 slots')
 })
 
-test('a waiting state without its own hint points to the issue', () => {
+test('a needs-design job names the drafts and the choose command', () => {
   const text = statusText('o/r', Q({ waiting: [{ number: 11, state: 'needs-design' }], slots: 2 }), {}, 2)
-  expect(lineWith(text, '#11')).toContain('see the issue https://github.com/o/r/issues/11')
+  expect(lineWith(text, '#11')).toContain('needs you: choose a draft in https://github.com/o/r/issues/11 · run /factory:choose 11 <draft>, or comment what to change. Then run /factory:run 11')
 })
 
 const C = (id: number, author: string, body: string, at: string): Comment => ({ id, author, body, createdAt: at, updatedAt: at })

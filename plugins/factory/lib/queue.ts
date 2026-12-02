@@ -92,6 +92,14 @@ async function answered(tr: Tracker, t: Ticket, operator: string): Promise<boole
     !isMarkerComment(c) && time(c.createdAt) > time(asked.updatedAt))
 }
 
+// A needs-design ticket resumes when the operator chose a draft or gave feedback after the design comment.
+async function replied(tr: Tracker, t: Ticket, operator: string): Promise<boolean> {
+  const full = await tr.get(t.number)
+  const design = findMarked(full.comments, 'design', operator)
+  if (!design) return false
+  return full.comments.some(c => c.author === operator && !isMarkerComment(c) && !c.body.startsWith(STOP) && time(c.createdAt) > time(design.updatedAt))
+}
+
 const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 
 // Moves the open-column card of each closed issue to its final column.
@@ -207,6 +215,11 @@ export async function queue(ctx: Ctx, tr: Tracker, cfg: Config, issue?: number, 
           return false
         })
         if (free) resumed.push({ ...item, unblocked: true })
+        else q.waiting.push({ number: t.number, state: s })
+        continue
+      } else if (s === 'needs-design') {
+        operator ??= await tr.login()
+        if (await replied(tr, t, operator)) resumed.push({ ...item, unblocked: true })
         else q.waiting.push({ number: t.number, state: s })
         continue
       } else {

@@ -28,6 +28,8 @@ export type Config = {
   queue?: { hold?: boolean }
   // The diff limit of the fastlane gate.
   fastlane?: { maxFiles?: number; maxLines?: number }
+  // The design rounds of a ui-new job before it goes to the human.
+  design?: { maxRounds?: number }
 }
 
 // Sets a dotted key. Creates the missing parent objects, so the key order follows the schema.

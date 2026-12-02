@@ -49,3 +49,9 @@ test('refuses a wrong state and factory-like text and posts nothing', async () =
   expect((await refusal(human, '<!-- factory:decision -->\nDECISION: APPROVE', 'needs-human')).code).toBe('bad-text')
   expect((await refusal(human, '\n<!--factory:spec-->  \nx', 'needs-human')).code).toBe('bad-text')
 })
+
+test('posts a design choice on a needs-design job', async () => {
+  const design = tracker(T(['factory:needs-design']))
+  expect(await issueComment(design, { issue: 7, text: '/choose B', state: 'needs-design' })).toEqual({ issue: 7, state: 'needs-design' })
+  expect(design.posted).toEqual([[7, '/choose B']])
+})

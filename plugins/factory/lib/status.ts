@@ -41,7 +41,8 @@ export function hintOf(repo: string, n: number, state: string, cause: Cause | un
   if (state === 'needs-human' && cause !== undefined) return `needs you: ${cause.reason} · fix the cause. Then run ${run}`
   if (state === 'needs-human') return `needs you: answer in the issue. Then run ${run}`
   if (state === 'needs-info') return 'needs info: author answers in the issue'
-  // needs-design and any state without its own hint
+  if (state === 'needs-design') return `needs you: choose a draft in https://github.com/${repo}/issues/${n} · run /factory:choose ${n} <draft>, or comment what to change. Then run ${run}`
+  // any state without its own hint
   return `${state}: see the issue https://github.com/${repo}/issues/${n}`
 }
 

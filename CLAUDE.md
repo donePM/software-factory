@@ -84,7 +84,7 @@ This loads the branch code in that process only.
   (`CronDelete`) or the session ends.
 - `plugins/factory/agents/*.md`: `intake`, `fastlane`, `spec-writer`, `builder`, the
   `code|security|ux|ui` reviewers, `approver`, `gate-runner`, `merger`,
-  `documenter`, `planner`, `designer`, and `auditor`. The designer writes 2-3 HTML drafts with screenshots for a `ui-new` job in `<jobDir>/design/round-<N>` (the needs-design step that starts it is not wired yet). The planner reads `<planDir>/idea.md` and writes
+  `documenter`, `planner`, `designer`, and `auditor`. The designer writes 2-3 HTML drafts with screenshots for a `ui-new` job in `<jobDir>/design/round-<N>` when `job_advance` with `to: spec` returns `designDir`. `job_advance` with `to: needs-design` uploads the screenshots and upserts the `<!-- factory:design -->` comment. The operator picks a draft with `/factory:choose <n> <draft>` (comment `/choose <X>`) or comments feedback for the next round, up to `design.maxRounds` (default 2). The choice goes to `<jobDir>/design/choice.md`, which the spec-writer reads. The planner reads `<planDir>/idea.md` and writes
   `<planDir>/product.md` with ordered slices. `/factory:plan <idea>` starts it.
   The `plan_create` tool writes `idea.md`, and `plan_feedback` adds a `## Feedback K`
   section. Only "start" creates the slice issues through `issue_create`.
@@ -106,10 +106,10 @@ This loads the branch code in that process only.
   links and the `docs.md` text, and sets `done`.
   Models and tools are set in their frontmatter; reviewer models come from
   `## Route` in `job.md`.
-- Skills (`/factory:setup|config|add|plan|audit|run|feedback|answer|status|approve|merge|reject|release`) are thin entry points.
+- Skills (`/factory:setup|config|add|plan|audit|run|choose|feedback|answer|status|approve|merge|reject|release`) are thin entry points.
   Each passes `${CLAUDE_PLUGIN_ROOT}`.
 - Local working copy: `.factory/jobs/<n>/` (`job.md`, `issue.md`, `intake.md`, `running.md`,
-  `spec.md`, `fastlane.md`, `fastlane/`, `round-N/`, `decision.md`, `docs.md`) and `.factory/worktrees/<n>/`. Both are
+  `spec.md`, `design/`, `fastlane.md`, `fastlane/`, `round-N/`, `decision.md`, `docs.md`) and `.factory/worktrees/<n>/`. Both are
   deleted when the job ends. `.factory/plans/<n>/` (`idea.md`, `product.md`)
   holds one plan of `/factory:plan`. It stays. `.factory/config.json` is versioned.
   `.factory/github-log.jsonl` (gitignored) is the delivery queue for GitHub writes: one appended line
@@ -124,7 +124,7 @@ This loads the branch code in that process only.
 
 - The issue is the truth. Job state lives only in the status label. The job
   files are a cache that `job_sync` rebuilds from marker comments
-  (`<!-- factory:intake|spec|fastlane|round-N|decision|docs -->`).
+  (`<!-- factory:intake|design|spec|fastlane|round-N|decision|docs -->`).
 - Only the factory tools set status labels, through the transition table in
   `lib/transitions.ts`. It rejects illegal moves and issues with two status labels.
 - Subagent-driven event loop: every agent runs with `run_in_background: true`.

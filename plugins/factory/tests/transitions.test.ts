@@ -43,8 +43,12 @@ test('intake may go to fastlane', () => {
 test('transitions without a forward path are rejected', () => {
   expect(canTransition('fastlane', 'build')).toBe(false)
   expect(canTransition('approved', 'docs')).toBe(false)
-  expect(canTransition('needs-design', 'spec')).toBe(false)
-  expect(TRANSITIONS['needs-design']).toEqual([])
+})
+
+test('a design round waits in needs-design and goes back to spec', () => {
+  expect(canTransition('spec', 'needs-design')).toBe(true)
+  expect(TRANSITIONS['needs-design']).toEqual(['spec', 'needs-human', 'rejected'])
+  expect(canTransition('needs-design', 'build')).toBe(false)
 })
 
 test('fastlane over its diff limit goes to spec', () => {
@@ -68,7 +72,8 @@ test('the table matches the bootstrap plan', () => {
   expect(TRANSITIONS.backlog).toEqual(['intake'])
   expect(TRANSITIONS.intake).toEqual(['spec', 'fastlane', 'needs-info', 'rejected', 'needs-human'])
   expect(TRANSITIONS['needs-info']).toEqual(['intake', 'rejected'])
-  expect(TRANSITIONS.spec).toEqual(['build', 'needs-human'])
+  expect(TRANSITIONS.spec).toEqual(['build', 'needs-design', 'needs-human'])
+  expect(TRANSITIONS['needs-design']).toEqual(['spec', 'needs-human', 'rejected'])
   expect(TRANSITIONS.build).toEqual(['review', 'needs-human'])
   expect(TRANSITIONS.review).toEqual(['build', 'approved', 'needs-human'])
   expect(TRANSITIONS['needs-human']).toEqual(['spec', 'build', 'done', 'needs-human', 'rejected'])

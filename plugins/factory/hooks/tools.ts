@@ -238,10 +238,10 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'issue_comment',
     description:
-      'Post the text as one operator comment on a job in the state needs-human or needs-info. Refuses another state, an empty text, and a text that looks like a factory comment. Only the human calls it, through /factory:feedback or /factory:answer.',
+      'Post the text as one operator comment on a job in the state needs-human, needs-info or needs-design. Refuses another state, an empty text, and a text that looks like a factory comment. Only the human calls it, through /factory:feedback, /factory:answer or /factory:choose.',
     inputSchema: {
       type: 'object',
-      properties: { issue: { type: 'integer', minimum: 1 }, text: { type: 'string' }, state: { type: 'string', enum: ['needs-human', 'needs-info'] } },
+      properties: { issue: { type: 'integer', minimum: 1 }, text: { type: 'string' }, state: { type: 'string', enum: ['needs-human', 'needs-info', 'needs-design'] } },
       required: ['issue', 'text', 'state'],
       additionalProperties: false,
     },
@@ -435,7 +435,7 @@ export const register: Register = on => {
   // shortcut: the flag stays until the session ends, upgrade when an end event of the run exists.
   let running = false
   let pinned = false
-  for (const command of ['factory:run', 'factory:feedback', 'factory:answer']) {
+  for (const command of ['factory:run', 'factory:feedback', 'factory:answer', 'factory:choose']) {
     on('command.run', { command }, async (_$, e, next) => {
       running = true
       return next(e)

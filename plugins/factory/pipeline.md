@@ -45,6 +45,7 @@ root as `<root>`. `<jobDir>` is `<root>/.factory/jobs/<n>`. `<roundDir>` is
 |---|---|---|---|
 | intake | `factory:intake` | `<jobDir>` | `<jobDir>/intake.md` |
 | fastlane | `factory:fastlane` | `<jobDir>` | `<jobDir>/fastlane.md` |
+| design | `factory:designer` | `<jobDir>` `<designDir>` | `<designDir>/design.md` |
 | spec | `factory:spec-writer` | `<jobDir>` | `<jobDir>/spec.md` |
 | build | `factory:builder` | `<jobDir>` `<roundDir>` | `<roundDir>/build.md` |
 | gate | `factory:gate-runner` | `<roundDir>` | `<roundDir>/checks.md` |
@@ -66,6 +67,10 @@ root as `<root>`. `<jobDir>` is `<root>/.factory/jobs/<n>`. `<roundDir>` is
   /repo/.factory/jobs/42/round-2
   ```
 - Start a new builder for each build. Never resume an old builder.
+- After each `job_advance` with `to: spec`: when the result has `designDir`,
+  start `factory:designer` with `<jobDir>` `<designDir>` instead of
+  `factory:spec-writer`. A `ui-new` job gets design rounds until the operator
+  chooses a draft.
 - Before each start of `factory:gate-runner`, remember `attempts` from the
   last `job_sync` result. It is the number of gate attempts in the round.
 
@@ -102,8 +107,8 @@ root as `<root>`. `<jobDir>` is `<root>/.factory/jobs/<n>`. `<roundDir>` is
    `queue` gives this list only with `merge.auto: true`. It names the
    `approved` jobs.
 5. For each job in `next`, up to `slots` jobs:
-   - The job has `unblocked: true`: do the `needs-human` case of
-     `/factory:run <n>`. Never call `job_create` for it.
+   - The job has `unblocked: true`: do the `needs-human` or `needs-design`
+     case of `/factory:run <n>`, by its state. Never call `job_create` for it.
    - Else:
      1. Call `job_create` with the issue.
      2. Start `factory:intake` with its `<jobDir>`.
@@ -118,6 +123,7 @@ Resume table, by the status label of the job:
 | `intake` | `intake.md` | `factory:intake` |
 | `fastlane` | `fastlane.md` | `factory:fastlane` |
 | `fastlane` | `<jobDir>/fastlane/checks.md` | `factory:gate-runner` |
+| `spec` | `<designDir>/design.md`, when `job_sync` gives `designDir` | `factory:designer` |
 | `spec` | `spec.md` | `factory:spec-writer` |
 | `build` | `<roundDir>/build.md` | `factory:builder` |
 | `build` | `<roundDir>/checks.md` | `factory:gate-runner` |
@@ -151,6 +157,12 @@ Run only issue `<n>`. Skip steps 4 and 5 for other issues.
   After a move to `build`, start `factory:builder` with the new `<roundDir>`. The builder reads
   `decision.md` and `issue.md`. If the result state is `needs-human`, the round
   limit is reached, or a review asks for a spec change. Start nothing. Call `status` and show its text.
+- `<n>` is `needs-design`, and the operator chose a draft or commented: call
+  `job_sync`, then `job_advance` with `to: spec`. With a chosen draft, the
+  result has no `designDir`: start `factory:spec-writer`. With a comment, the
+  result has the `designDir` of the next design round: start `factory:designer`.
+  If the result state is `needs-human`, the design round limit is reached.
+  Start nothing. Call `status` and show its text.
 - Else: tell the human why `<n>` cannot start. Call `status` and show its text.
 
 ## Events
@@ -165,6 +177,7 @@ Then compare its `state` with the step of the agent that finished:
 |---|---|
 | `factory:intake` | `intake` |
 | `factory:fastlane` | `fastlane` |
+| `factory:designer` | `spec` |
 | `factory:spec-writer` | `spec` |
 | `factory:builder` | `build` |
 | `factory:gate-runner` | `build` or `fastlane` |
@@ -195,6 +208,14 @@ Read the first line of `fastlane.md`.
 - `STATUS: DONE`: start `factory:gate-runner` with `<jobDir>/fastlane`.
 - `STATUS: BLOCKED`: call `job_advance` with `to: needs-human` and the reason
   from its `## Summary`.
+
+### designer finished
+Read the first line of `<designDir>/design.md`.
+- `STATUS: DONE`: call `job_advance` with `to: needs-design`. It uploads the
+  screenshots, posts the design comment, and waits for the operator to choose
+  a draft. Call `status` and show its text.
+- `STATUS: BLOCKED`: call `job_advance` with `to: needs-human` and the reason
+  from its `## Questions`.
 
 ### spec-writer finished
 Read the first line of `spec.md`.
@@ -326,8 +347,8 @@ Then call `status` and show its text.
 
 When a job leaves the running states (`intake`, `fastlane`, `spec`, `build`, `review`, `docs`),
 call `queue`. For each job in `next`, up to `slots`, do Start step 5. A job
-with `unblocked: true` gets the `needs-human` case of `/factory:run <n>`, never
-`job_create`. With a non-empty `heldBy` and an empty `next`, call `status` and
+with `unblocked: true` gets the `needs-human` or `needs-design` case of
+`/factory:run <n>`, never `job_create`. With a non-empty `heldBy` and an empty `next`, call `status` and
 show its text. With `/factory:run <n>`, call `queue` with `issue: <n>`, and
 start no other issue.
 

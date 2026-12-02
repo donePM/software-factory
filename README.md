@@ -92,6 +92,7 @@ See [Developing the factory with the factory](#developing-the-factory-with-the-f
 | `/factory:plan <idea> [--park]` | Plans a product idea in slices and shows the plan. Answer "change" to give feedback, or "start" to create one issue for each slice without a possible duplicate. `--park` creates the issues without the `factory` label |
 | `/factory:audit [part]` | Audits the repo, or the folder `part`, and shows the numbered findings. Pick findings, for example "2 and 5" or "all must fix". Each picked finding without a duplicate becomes one issue |
 | `/factory:run [n]` | Starts the ready issues (or only issue `n`) and drives them to `approved` or `needs-human`. An open issue `n` without the `factory` label gets the label and starts. Without `n`, it then checks the queue every 10 minutes until you ask it to stop the watch or close the session |
+| `/factory:choose <n> <draft>` | Chooses draft `A`, `B`, or `C` of the `needs-design` job `n`. Then it runs the job as `/factory:run <n>` |
 | `/factory:feedback <n> <text>` | Posts your text as a comment on the `needs-human` job `n`. Then it runs the job as `/factory:run <n>` |
 | `/factory:answer <n> <text>` | Posts your answer as a comment on the `needs-info` job `n`. Then it runs the job as `/factory:run <n>` |
 | `/factory:status` | Shows free slots and the ready, running, and waiting jobs, with the next command for each |
@@ -133,6 +134,12 @@ See [Developing the factory with the factory](#developing-the-factory-with-the-f
    stays as its start point. When the plan or the gate fails in another way,
    the job goes to `needs-human`, and `/factory:run <n>` then starts the
    regular process.
+   For a job with the surface `ui-new`, the designer first writes 2 or 3 HTML
+   drafts with screenshots. The factory uploads the screenshots, posts a
+   design comment, and sets `needs-design`. Run `/factory:choose <n> <draft>`
+   to choose a draft, or comment what to change and run `/factory:run <n>`
+   for a new design round. After `design.maxRounds` rounds (default 2) the job
+   goes to `needs-human`. The spec writer writes the spec from the chosen draft.
 3. **Gate.** The gate runs the stack steps (format, lint, types, tests), the
    Conventional Commits check, and the protected-path check. It always uses
    the config and plugin of your main checkout, never the branch. For node,
@@ -253,7 +260,7 @@ This loads the branch code in that process only.
 plugins/factory/
   .claude-plugin/plugin.json
   pipeline.md                # the main session's event loop, read by /factory:run
-  skills/{setup,config,add,plan,audit,run,feedback,answer,status,approve,merge,reject}/SKILL.md
+  skills/{setup,config,add,plan,audit,run,choose,feedback,answer,status,approve,merge,reject}/SKILL.md
   agents/*.md                # intake, fastlane, spec-writer, designer, builder, 4 reviewers, approver, gate-runner, merger, documenter, planner, auditor
   hooks/tools.ts             # registers the mcp__factory__* tools
   lib/                       # tool logic, stacks, config migrations

@@ -71,6 +71,7 @@ The settings are in `.factory/config.json`. Change them in a text editor, then c
 | `merge.auto` | `true`: the factory merges a job after the approver says `APPROVE`, with no `/factory:merge`. An `ESCALATE` still waits for you | off |
 | `queue.hold` | `false`: new issues start while a job waits in `approved` or `needs-human`. `true` or no key: these jobs hold new issues until you act | on |
 | `fastlane.maxFiles`, `fastlane.maxLines` | The diff limit of a fastlane job: the files and the added and deleted lines of its commit. A larger job, or a job that changes a migration or a dependency file, goes to the regular process | `3`, `30` |
+| `design.maxRounds` | The number of design rounds of a `ui-new` job before a human must decide | `2` |
 | `protectedPaths` | Files that a job must not change. A change in these files fails the gate | the config and `.factory/checks.local.ts` |
 | `checks` | Extra shell commands that the gate runs after the stack steps. Each entry is a shell command that runs in the repo root of the job worktree. A command that does not exit with 0 fails the gate. Add each script file that a check runs to `protectedPaths`. If you do not do this, a job can change the script | none |
 | `routing` | The reviewers and their models for each risk level: `low`, `medium`, `high` | `code` always, `security` for `high` |

@@ -9,7 +9,9 @@ import { followState } from './assignee.ts'
 import { gateJob, passedAt } from './gatejob.ts'
 import { parseIntake } from './intake.ts'
 import { parseDecision, parseReview } from './review.ts'
-import { route } from './route.ts'
+import { needsDesign, route } from './route.ts'
+import { uploadAssets } from './assets.ts'
+import { choiceFile, DEFAULT_DESIGN_ROUNDS, designComment, designDirOf, designOf, replyOf, withChoice } from './design.ts'
 import { renderIssue } from './issue-file.ts'
 import { stateOf } from './labels.ts'
 import { typesSource } from './stacks/claude-plugin.ts'
@@ -133,7 +135,7 @@ export async function jobCreate(ctx: Ctx, t: Tracker, n: number): Promise<Job> {
   return job
 }
 
-export type SyncResult = { job: Job; state: State | null; rebuilt: string[]; specChanged: boolean; specAsked: boolean; attempts: number }
+export type SyncResult = { job: Job; state: State | null; rebuilt: string[]; specChanged: boolean; specAsked: boolean; attempts: number; designDir?: string }
 
 // The newest operator stop is the spec stop of this round: the operator approves the spec change in a comment.
 export function specAsked(ticket: Ticket, operator: string, round: number): boolean {
@@ -255,13 +257,20 @@ export async function jobSync(ctx: Ctx, t: Tracker, n: number): Promise<SyncResu
     specChanged = true
   }
   const attempts = countAttempts(await readIfExists(ctx, `${state === 'fastlane' ? `${dir}/fastlane` : roundOf(job)}/checks.log`))
-  return { job, state, rebuilt, specChanged, specAsked: specAsked(ticket, operator, job.round), attempts }
+  const intake = await readIfExists(ctx, `${dir}/intake.md`)
+  const design = intake !== null && needsDesign(parseIntake(intake)) ? designOf(ticket.comments, operator) : null
+  if (design?.chosen != null && !(await ctx.fs.exists(`${dir}/design/choice.md`))) {
+    await ctx.fs.write(`${dir}/design/choice.md`, choiceFile(dir, design, design.chosen))
+    rebuilt.push('design/choice.md')
+  }
+  const open = state === 'spec' && intake !== null && needsDesign(parseIntake(intake)) && design?.chosen == null
+  return { job, state, rebuilt, specChanged, specAsked: specAsked(ticket, operator, job.round), attempts, ...(open ? { designDir: designDirOf(dir, (design?.round ?? 0) + 1) } : {}) }
 }
 
 export type AdvanceInput = { issue: number; to: State; reason?: string; from?: State }
-export type AdvanceResult = { job: Job; state: State; round: number; roundDir: string; reviewers?: Reviewer[]; note?: string; cleanup?: CleanupReport; warnings?: string[]; autoMerge?: true }
+export type AdvanceResult = { job: Job; state: State; round: number; roundDir: string; reviewers?: Reviewer[]; note?: string; cleanup?: CleanupReport; warnings?: string[]; autoMerge?: true; designDir?: string }
 
-const SUPPORTED: State[] = ['spec', 'fastlane', 'needs-info', 'rejected', 'build', 'review', 'approved', 'needs-human']
+const SUPPORTED: State[] = ['spec', 'needs-design', 'fastlane', 'needs-info', 'rejected', 'build', 'review', 'approved', 'needs-human']
 const MENTION = /^[A-Za-z0-9-]+(\[bot\])?$/
 
 // The one writer of the intake comment: intake.md, then "## Job" and "## Route", both always present.
@@ -404,13 +413,38 @@ export async function jobAdvance(ctx: Ctx, t: Tracker, input: AdvanceInput): Pro
     const text = await intakeText()
     const intake = parseIntake(text)
     if (intake.decision !== 'ACCEPT') throw new FactoryError('intake-not-accept', `intake.md says ${intake.decision}`, 'Only an ACCEPT intake goes to spec.')
-    job = { ...job, route: route(intake, await loadConfig(ctx)) }
+    const cfg = await loadConfig(ctx)
+    // A ui-new job runs design rounds in spec until the operator chooses a draft.
+    let designDir: string | undefined
+    if (needsDesign(intake)) {
+      const operator = await t.login()
+      const design = designOf(ticket.comments, operator)
+      if (from === 'needs-design') {
+        if (design === null) throw new FactoryError('no-design', `#${n} has no design comment`, 'Call job_advance with to: needs-human and a reason.')
+        const reply = replyOf(ticket.comments, operator, design)
+        const ask = `Run /factory:choose ${n} <draft>, or comment what to change. Then run /factory:run ${n}.`
+        if (reply === null) throw new FactoryError('no-choice', `no operator comment after design round ${design.round}`, ask)
+        if ('draft' in reply) {
+          if (!design.drafts.includes(reply.draft)) throw new FactoryError('bad-choice', `design round ${design.round} has no draft ${reply.draft}`, ask)
+          const text = withChoice(design.text, reply.draft)
+          await t.upsertComment(n, 'design', text)
+          await ctx.fs.write(`${dir}/design/choice.md`, choiceFile(dir, { ...design, text }, reply.draft))
+        } else if (design.round + 1 > (cfg.design?.maxRounds ?? DEFAULT_DESIGN_ROUNDS)) {
+          const limit = cfg.design?.maxRounds ?? DEFAULT_DESIGN_ROUNDS
+          await t.comment(n, `Factory stopped: Design round ${design.round} reached the design round limit of ${limit}. Increase design.maxRounds in .factory/config.json, or comment what to change. Then run /factory:run ${n}.`)
+          await moveJob(t, job, 'needs-human')
+          return result('needs-human')
+        } else designDir = designDirOf(dir, design.round + 1)
+      } else if (design?.chosen == null) designDir = designDirOf(dir, (design?.round ?? 0) + 1)
+    }
+    if (designDir !== undefined) await mkdirp(ctx, designDir)
+    job = { ...job, route: route(intake, cfg) }
     await writeJob(ctx, job)
     await upsertIntake()(text)
     if (from === 'needs-human' && job.round === 0) await rmrf(ctx, `${dir}/spec.md`) // the spec-writer writes a new spec
     if (limit !== '') await t.comment(n, `Fastlane limit exceeded:\n${limit}\n\nThe job goes to the regular process. The fastlane commit stays on ${job.branch}.`)
     await moveJob(t, job, 'spec')
-    return result('spec')
+    return result('spec', designDir === undefined ? {} : { designDir })
   }
 
   if (to === 'fastlane') {
@@ -455,6 +489,7 @@ export async function jobAdvance(ctx: Ctx, t: Tracker, input: AdvanceInput): Pro
   }
 
   if (to === 'done') return advanceDocs(ctx, t, job, ticket)
+  if (to === 'needs-design') return advanceDesign(ctx, t, job, ticket)
   if (to === 'build') return advanceBuild(ctx, t, job, from, await specMoved(t, ticket, job))
   if (to === 'review') return advanceReview(ctx, t, job)
   if (to === 'approved' && from === 'fastlane') return advanceFastlane(ctx, t, job)
@@ -572,6 +607,24 @@ async function publish(ctx: Ctx, t: Tracker, old: Job, round: string, title: str
   await t.upsertComment(n, 'intake', intakeComment(job, await readRequired(ctx, `${job.jobDir}/intake.md`, 'no-intake', 'Run the intake step first.')))
   await writeJob(ctx, job)
   return job
+}
+
+// The drafts of one design round go to the issue. The screenshots go up to the factory-assets branch.
+async function advanceDesign(ctx: Ctx, t: Tracker, job: Job, ticket: Ticket): Promise<AdvanceResult> {
+  const n = job.issue
+  const intake = parseIntake(await readRequired(ctx, `${job.jobDir}/intake.md`, 'no-intake', 'Run the intake step first.'))
+  const design = designOf(ticket.comments, await t.login())
+  if (!needsDesign(intake) || design?.chosen != null) throw new FactoryError('no-design', `#${n} has no open design round`, 'Start factory:spec-writer.')
+  const round = (design?.round ?? 0) + 1
+  const dir = designDirOf(job.jobDir, round)
+  const fix = 'The designer must write design.md with "STATUS: DONE".'
+  const text = await readRequired(ctx, `${dir}/design.md`, 'design-not-done', fix)
+  if (firstLine(text).trimEnd() !== 'STATUS: DONE') throw new FactoryError('design-not-done', 'design.md must start with "STATUS: DONE"', fix)
+  const images = (await ctx.fs.list(dir).catch(() => [])).filter(f => /^draft-[a-c](-mobile)?\.png$/.test(f)).sort()
+  const upload = images.length === 0 ? null : await uploadAssets(ctx, t.repo, { issue: n, round: `design-${round}`, files: images.map(f => `${dir}/${f}`) })
+  await t.upsertComment(n, 'design', designComment(n, round, inert(text.split(/\r\n|\r|\n/).slice(1).join('\n')), upload))
+  await moveJob(t, job, 'needs-design')
+  return done(job, 'needs-design')
 }
 
 // No spec and no reviews: the gate on the fastlane commit decides, and the human approves the PR as always.

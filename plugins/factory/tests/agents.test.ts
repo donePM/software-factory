@@ -893,6 +893,24 @@ test('feedback and answer skills post the comment and then run the issue', () =>
   }
 })
 
+test('choose skill posts the draft choice and then runs the issue', () => {
+  const t = oneLine(TEXTS['skills/choose/SKILL.md' as TextFile] ?? '')
+  expect(t).toContain('argument-hint: <issue-number> <draft>')
+  expect(t).toContain('disable-model-invocation: true')
+  expect(t).toContain('one letter from A to C')
+  expect(t).toContain('Call the tool `mcp__factory__issue_comment` with `issue`, the text `/choose <draft>` in upper case, and `state: needs-design`.')
+  expect(t.indexOf('mcp__factory__issue_comment')).toBeLessThan(t.indexOf('skills/run/SKILL.md'))
+})
+
+test('pipeline starts the designer when job_advance to spec gives a designDir', () => {
+  const t = oneLine(TEXTS['pipeline.md'] ?? '')
+  expect(t).toContain('| design | `factory:designer` | `<jobDir>` `<designDir>` | `<designDir>/design.md` |')
+  expect(t).toContain('when the result has `designDir`, start `factory:designer` with `<jobDir>` `<designDir>` instead of `factory:spec-writer`.')
+  expect(t).toContain('| `factory:designer` | `spec` |')
+  expect(t).toContain('`STATUS: DONE`: call `job_advance` with `to: needs-design`.')
+  expect(t).toContain('`<n>` is `needs-design`, and the operator chose a draft or commented')
+})
+
 const START_MERGE = block(['pipeline.md'], '4. For each job in the `autoMerge` list', '5. For each job in `next`')
 const RULE_MERGE = block(['pipeline.md'], '- The main session never merges.', '  agent text.')
 

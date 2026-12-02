@@ -642,3 +642,17 @@ test('jobCreate writes running.md', async () => {
   await jobCreate(ctx, tracker(T([])), 7)
   expect(ctx.files[`${DIR}/running.md`]).toBe(RUNNING)
 })
+
+test('job_sync gives the open design folder in spec and rebuilds choice.md', async () => {
+  const UI = 'DECISION: ACCEPT\nRISK: low\nSURFACES: ui-new\nLANE: regular\n\n## Summary\nx\n'
+  const job = { ...J, pr: null, round: 0, reviewed: null }
+  const files = { ...CFG, [`${DIR}/job.md`]: renderJob(job), [`${DIR}/intake.md`]: UI, [`${WT}/x`]: '' }
+  const open = fakeCtx({ files: { ...files }, replies: okGit })
+  expect((await jobSync(open, tracker(T(['factory:spec'])), 7)).designDir).toBe(`${DIR}/design/round-1`)
+  const design = C(3, 'op', withMarker('design', 'Design round: 1\nChosen: A\n\n### Draft A: x\n'))
+  const chosen = fakeCtx({ files: { ...files }, replies: okGit })
+  const r = await jobSync(chosen, tracker(T(['factory:spec'], [design])), 7)
+  expect(r.designDir).toBeUndefined()
+  expect(r.rebuilt).toContain('design/choice.md')
+  expect(chosen.files[`${DIR}/design/choice.md`]).toBe(`Draft: A\nFolder: ${DIR}/design/round-1\n\nDesign round: 1\nChosen: A\n\n### Draft A: x\n`)
+})

@@ -45,16 +45,16 @@ This label is the only place for the job state.
 | (no state) | The issue is in the backlog. | `intake` |
 | `intake` | The intake agent reads the issue. | `spec`, `needs-info`, `rejected`, `needs-human` |
 | `needs-info` | The factory waits for an answer from the author. | `intake` |
-| `spec` | The spec writer writes the spec. | `build`, `needs-human` |
+| `spec` | The designer (for `ui-new`) or the spec writer runs. | `build`, `needs-design`, `needs-human` |
 | `build` | The builder and the gate run. | `review`, `needs-human` |
 | `review` | The reviewers run. | `build`, `approved`, `needs-human` |
 | `approved` | The approver said yes. The PR waits for a human to merge. | `build`, `done`, `needs-human` |
+| `needs-design` | The designer wrote drafts. The job waits for a human to choose one (`/factory:choose <n> <draft>`) or to comment. | `spec`, `needs-human`, `rejected` |
 | `needs-human` | The job stopped. It waits for a human. | `build`, `done`, `needs-human` |
 | `docs` | The documenter updates the feature pages of the wiki. | `done`, `needs-human` |
 | `done` | The job is finished. | none |
 | `rejected` | The intake rejected the issue. | none |
 
-`fastlane` and `needs-design` are labels for later. They are not in use now.
 A merged PR can move a running job to `done` or `docs`.
 
 ## Project board

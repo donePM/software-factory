@@ -1234,3 +1234,90 @@ test('a failed wiki push moves a docs job to needs-human', async () => {
     expect(ctx.calls).not.toContainEqual(['rm', '-rf', DIR])
   }
 })
+
+const UI = INTAKE.replace('SURFACES: security', 'SURFACES: ui-new')
+const DESIGN_DIR = `${DIR}/design/round-1`
+const DESIGN_MD = 'STATUS: DONE\n\n## Summary\nTwo drafts.\n\n## Drafts\n### Draft A: One step\n- File: draft-a.html\n![Draft A](draft-a.png)\n\n### Draft B: Two steps\n- File: draft-b.html\n![Draft B](draft-b.png)\n'
+const designPosted = (round: number, chosen = '', at = '2026-02-03T00:00:00Z'): Comment => ({
+  id: 8, author: 'op', createdAt: at, updatedAt: at,
+  body: withMarker('design', `Design round: ${round}\n${chosen === '' ? '' : `Chosen: ${chosen}\n`}\n## Drafts\n### Draft A: One step\n![Draft A](u/a.png)\n\n### Draft B: Two steps\n![Draft B](u/b.png)\n`),
+})
+const opSays = (body: string, id = 9, author = 'op'): Comment => ({ id, author, body, createdAt: '2026-02-04T00:00:00Z', updatedAt: '2026-02-04T00:00:00Z' })
+const UPLOAD: Reply[] = [
+  { argv: ['gh', 'api', 'repos/a/b/git/ref/heads/factory-assets'], result: { exitCode: 1, stderr: 'gh: Not Found (HTTP 404)' } },
+  { argv: ['openssl', 'base64'], result: { stdout: 'QUFB' } },
+  { argv: ['gh', 'api', '-X', 'POST', 'repos/a/b/git/blobs'], result: { stdout: 'blob1' } },
+  { argv: ['gh', 'api', '-X', 'POST', 'repos/a/b/git/trees'], result: { stdout: 'tree1' } },
+  { argv: ['gh', 'api', '-X', 'POST', 'repos/a/b/git/commits'], result: { stdout: 'c1' } },
+  { argv: ['gh', 'api', '-X', 'POST', 'repos/a/b/git/refs'] },
+]
+
+test('spec of a ui-new job gives the design folder of the first design round', async () => {
+  const { ctx, t } = setup('intake', { route: {} }, { [`${DIR}/intake.md`]: UI })
+  const r = await jobAdvance(ctx, t, { issue: 7, to: 'spec' })
+  expect(r).toMatchObject({ state: 'spec', designDir: DESIGN_DIR })
+  const plain = setup('intake', { route: {} })
+  expect((await jobAdvance(plain.ctx, plain.t, { issue: 7, to: 'spec' })).designDir).toBeUndefined()
+})
+
+test('needs-design uploads the screenshots and posts the design comment', async () => {
+  const files = { [`${DIR}/intake.md`]: UI, [`${DESIGN_DIR}/design.md`]: DESIGN_MD, [`${DESIGN_DIR}/draft-a.png`]: 'png', [`${DESIGN_DIR}/draft-b.png`]: 'png', [`${DESIGN_DIR}/draft-a.html`]: '<p>' }
+  const { ctx, t } = setup('spec', {}, files, { replies: UPLOAD })
+  const r = await jobAdvance(ctx, t, { issue: 7, to: 'needs-design', from: 'spec' })
+  expect(r.state).toBe('needs-design')
+  expect(t.states).toEqual(['needs-design'])
+  const body = t.comments.find(c => c.name === 'design')!.body
+  expect(body.startsWith('Design round: 1\n\n## Summary\nTwo drafts.')).toBe(true)
+  expect(body).toContain('![Draft A](https://github.com/a/b/blob/c1/7/design-1/draft-a.png?raw=true)')
+  expect(body).toContain('![Draft B](https://github.com/a/b/blob/c1/7/design-1/draft-b.png?raw=true)')
+  expect(body).toContain('/factory:choose 7 <draft>')
+  expect(body).not.toContain('STATUS:')
+})
+
+test('needs-design refuses an unfinished design and a job without a design step', async () => {
+  const blocked = setup('spec', {}, { [`${DIR}/intake.md`]: UI, [`${DESIGN_DIR}/design.md`]: 'STATUS: BLOCKED\n\n## Questions\nWhat?\n' })
+  await rejects(jobAdvance(blocked.ctx, blocked.t, { issue: 7, to: 'needs-design' }), 'design-not-done')
+  const plain = setup('spec', {}, { [`${DESIGN_DIR}/design.md`]: DESIGN_MD })
+  await rejects(jobAdvance(plain.ctx, plain.t, { issue: 7, to: 'needs-design' }), 'no-design')
+  expect([...blocked.t.states, ...plain.t.states]).toEqual([])
+})
+
+test('spec from needs-design takes the chosen draft into choice.md and the design comment', async () => {
+  const { ctx, t } = setup('needs-design', {}, { [`${DIR}/intake.md`]: UI })
+  ;(await t.get(7)).comments.push(designPosted(1), opSays('/choose b\nKeep the blue button.'))
+  const r = await jobAdvance(ctx, t, { issue: 7, to: 'spec', from: 'needs-design' })
+  expect(r.state).toBe('spec')
+  expect(r.designDir).toBeUndefined()
+  expect(t.comments.find(c => c.name === 'design')!.body.startsWith('Design round: 1\nChosen: B\n\n## Drafts')).toBe(true)
+  const choice = ctx.files[`${DIR}/design/choice.md`]!
+  expect(choice.startsWith(`Draft: B\nFolder: ${DESIGN_DIR}\n\n`)).toBe(true)
+  expect(choice).toContain('### Draft B: Two steps')
+})
+
+test('spec from needs-design refuses a missing reply, an unknown draft, and a reply of another person', async () => {
+  for (const reply of [[], [opSays('/choose C')], [opSays('/choose A', 9, 'eve')]]) {
+    const { ctx, t } = setup('needs-design', {}, { [`${DIR}/intake.md`]: UI })
+    ;(await t.get(7)).comments.push(designPosted(1), ...reply)
+    await rejects(jobAdvance(ctx, t, { issue: 7, to: 'spec' }), reply.length === 1 && reply[0]!.body === '/choose C' ? 'bad-choice' : 'no-choice')
+    expect(t.states).toEqual([])
+  }
+})
+
+test('feedback in needs-design starts the next design round up to design.maxRounds', async () => {
+  const { ctx, t } = setup('needs-design', {}, { [`${DIR}/intake.md`]: UI })
+  ;(await t.get(7)).comments.push(designPosted(1), opSays('Make the form shorter.'))
+  const r = await jobAdvance(ctx, t, { issue: 7, to: 'spec' })
+  expect(r).toMatchObject({ state: 'spec', designDir: `${DIR}/design/round-2` })
+  const limit = setup('needs-design', {}, { [`${DIR}/intake.md`]: UI })
+  ;(await limit.t.get(7)).comments.push(designPosted(2), opSays('Again.'))
+  const stop = await jobAdvance(limit.ctx, limit.t, { issue: 7, to: 'spec' })
+  expect(stop.state).toBe('needs-human')
+  expect(limit.t.states).toEqual(['needs-human'])
+  expect(limit.t.posts[0]).toBe('Factory stopped: Design round 2 reached the design round limit of 2. Increase design.maxRounds in .factory/config.json, or comment what to change. Then run /factory:run 7.')
+})
+
+test('spec from needs-human resumes an open design with the next design round', async () => {
+  const { ctx, t } = setup('needs-human', {}, { [`${DIR}/intake.md`]: UI })
+  ;(await t.get(7)).comments.push(designPosted(2))
+  expect((await jobAdvance(ctx, t, { issue: 7, to: 'spec' })).designDir).toBe(`${DIR}/design/round-3`)
+})

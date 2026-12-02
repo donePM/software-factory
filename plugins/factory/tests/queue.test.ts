@@ -618,3 +618,12 @@ test('tool queue takes an issue', async () => {
     await expect(def.handler(c, { issue: bad })).rejects.toMatchObject({ code: 'bad-input' })
   }
 })
+
+test('queue resumes needs-design after an operator reply to the design comment', async () => {
+  const design = { ...C(1, 'op', withMarker('design', 'Design round: 1\n'), '2026-01-01T00:00:00Z'), updatedAt: '2026-01-03T00:00:00Z' }
+  const replied = T(1, ['factory:needs-design'], { comments: [design, C(2, 'op', '/choose A', '2026-01-04T00:00:00Z')] })
+  const old = T(2, ['factory:needs-design'], { comments: [design, C(2, 'op', 'early', '2026-01-02T00:00:00Z'), C(3, 'eve', '/choose A', '2026-01-05T00:00:00Z')] })
+  const q = await queue(ctx, tracker([replied, old], [replied, old]), cfg)
+  expect(q.ready[0]).toMatchObject({ number: 1, unblocked: true })
+  expect(nums(q.waiting)).toEqual([2])
+})

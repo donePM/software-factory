@@ -363,6 +363,23 @@ export const CONFIG_SCHEMA: readonly ConfigEntry[] = [
     check: v => fail(!posInt(v), 'fastlane.maxLines must be an integer of 1 or more'),
   },
   {
+    key: 'design',
+    type: 'object',
+    description: 'Design rounds of a job with a new page, dialog, or flow (surface ui-new).',
+    transform: false,
+    optional: true,
+    check: OBJECT('design'),
+  },
+  {
+    key: 'design.maxRounds',
+    type: 'integer',
+    description: 'Highest number of design rounds for each job before it goes to the human.',
+    default: 2,
+    transform: false,
+    optional: true,
+    check: v => fail(!posInt(v), 'design.maxRounds must be an integer of 1 or more'),
+  },
+  {
     key: 'protectedPaths',
     type: 'array',
     description: 'Paths that no job may change. A diff in one of them fails the gate.',

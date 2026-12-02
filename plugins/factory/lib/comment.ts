@@ -4,7 +4,7 @@ import { firstLine, MARKER_LINE } from './markers.ts'
 import { STOP } from './queue.ts'
 import type { Tracker } from './tracker.ts'
 
-export type CommentInput = { issue: number; text: string; state: 'needs-human' | 'needs-info' }
+export type CommentInput = { issue: number; text: string; state: 'needs-human' | 'needs-info' | 'needs-design' }
 
 // Posts an operator comment on a waiting job. Text that the factory reads as its own comment is refused.
 export async function issueComment(tr: Tracker, input: CommentInput): Promise<{ issue: number; state: string }> {
