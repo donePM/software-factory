@@ -13,7 +13,8 @@ export type Config = {
   concurrency: number
   maxRounds: number
   baseBranch: string
-  merge: { method: 'merge'; auto?: boolean }
+  // regenerate: generated file -> shell command that writes it, for a mechanical sync conflict.
+  merge: { method: 'merge'; auto?: boolean; regenerate?: Record<string, string> }
   repo: { standard: number }
   stacks: StackRef[]
   routing: Record<'low' | 'medium' | 'high', Models>

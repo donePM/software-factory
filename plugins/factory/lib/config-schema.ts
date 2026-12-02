@@ -181,6 +181,14 @@ export const CONFIG_SCHEMA: readonly ConfigEntry[] = [
     check: BOOLEAN('merge.auto'),
   },
   {
+    key: 'merge.regenerate',
+    type: 'object',
+    description: 'Generated files and the shell command that writes each one. A sync conflict in such a file resolves with the command.',
+    transform: false,
+    optional: true,
+    check: v => fail(!isObj(v) || !Object.values(v).every(c => typeof c === 'string'), 'merge.regenerate must map paths to commands'),
+  },
+  {
     key: 'repo',
     type: 'object',
     description: 'State of the repo standard that setup applies.',

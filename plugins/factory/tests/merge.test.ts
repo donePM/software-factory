@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { defaultConfig } from '../lib/config.ts'
+import { defaultConfig, validateConfig } from '../lib/config.ts'
 import { intakeComment } from '../lib/job.ts'
 import { invoke, type ToolDef } from '../hooks/tools.ts'
 import { approve, merge, resolvePair } from '../lib/merge.ts'
@@ -900,4 +900,103 @@ test('merge without a wiki target still sets done and cleans up', async () => {
     expect(ctx.calls).toContainEqual(['rm', '-rf', DIR])
     expect(r.cleanup.removed).toContain(DIR)
   }
+})
+
+// The integrator: a sync conflict resolves in the merge, in three levels (#294).
+const UNMERGED = (files: string): Reply => ({ argv: ['git', '-C', WT, 'diff', '--name-only', '--diff-filter=U'], result: { stdout: files } })
+const STAGES = (f: string): Reply => ({ argv: ['git', '-C', WT, 'ls-files', '-u', '--', f], result: { stdout: [1, 2, 3].map(s => `100644 ${SHA} ${s}\t${f}`).join('\n') } })
+const GEN = 'plugins/factory/tests/generated/texts.ts'
+const cfgRegen = { '/repo/.factory/config.json': JSON.stringify({ ...defaultConfig('u', 'main', [{ id: 'node', path: '.' }]), merge: { method: 'merge', regenerate: { [GEN]: 'node plugins/factory/scripts/texts.ts' } } }) }
+const RESOLVED = 'f'.repeat(40)
+
+test('level 1: a conflict only in a generated file merges without a new round', async () => {
+  const { ctx, t } = setup({}, [CONFLICT, UNMERGED(`${GEN}\n`)], cfgRegen)
+  const r = await merge(ctx, t, 7)
+  expect(r.state).toBe('done')
+  expect(ctx.calls).toContainEqual(['sh', '-c', 'node plugins/factory/scripts/texts.ts'])
+  expect(ctx.calls).toContainEqual(['git', '-C', WT, 'add', '--', GEN])
+  expect(ctx.calls).toContainEqual(['git', '-C', WT, 'commit', '-m', 'chore(factory): sync with main', '-m', 'Refs: #7'])
+  expect(ctx.calls).not.toContainEqual(['git', '-C', WT, 'merge', '--abort'])
+  expect(t.states).toEqual(['done'])
+  expect(t.merges).toHaveLength(1)
+  expect(t.posts.some(p => p.includes('resolved') && p.includes(GEN))).toBe(true)
+})
+
+test('level 1: a conflict where both sides only add lines keeps both', async () => {
+  const text = 'a\n<<<<<<< HEAD\nours\n||||||| base\n=======\ntheirs\n>>>>>>> origin/main\n'
+  const { ctx, t } = setup({}, [CONFLICT, UNMERGED('a.ts\n'), STAGES('a.ts')], { [`${WT}/a.ts`]: text })
+  await merge(ctx, t, 7)
+  expect(ctx.calls).toContainEqual(['git', '-C', WT, 'checkout', '--conflict=diff3', '--', 'a.ts'])
+  expect(ctx.files[`${WT}/a.ts`]).toBe('a\nours\ntheirs\n')
+  expect(t.states).toEqual(['done'])
+})
+
+test('level 1: a red gate on the resolution undoes it and sends the job to build', async () => {
+  const { ctx, t } = setup({}, [CONFLICT, UNMERGED(`${GEN}\n`), { argv: ['vp', 'lint'], result: { exitCode: 1 } }], cfgRegen)
+  await rejects(merge(ctx, t, 7), 'sync-conflict')
+  expect(ctx.calls).toContainEqual(['git', '-C', WT, 'reset', '--hard', HEAD])
+  expect(t.states).toEqual(['build'])
+  expect(t.merges).toEqual([])
+  expect(count(ctx.calls, 'git', '-C', WT, 'push')).toBe(0)
+})
+
+test('level 2: a small content conflict stops for the integrator and keeps the state', async () => {
+  const text = 'a\n<<<<<<< HEAD\nours\n||||||| base\nold\n=======\ntheirs\n>>>>>>> origin/main\n'
+  const { ctx, t } = setup({}, [CONFLICT, UNMERGED('a.ts\n'), STAGES('a.ts'), { argv: ['git', '-C', WT, 'rev-parse', 'origin/main'], result: { stdout: `${NEWBASE}\n` } }], { [`${WT}/a.ts`]: text })
+  const err = (await merge(ctx, t, 7).catch((e: unknown) => e)) as { code: string; fix: string }
+  expect(err.code).toBe('sync-resolve')
+  expect(err.fix).toContain('factory:integrator')
+  expect(ctx.calls).toContainEqual(['git', '-C', WT, 'merge', '--abort'])
+  const conflict = ctx.files[`${DIR}/merge/conflict.md`]!
+  expect(conflict).toContain(`- Head: ${HEAD}`)
+  expect(conflict).toContain(`- Merge: ${NEWBASE}`)
+  expect(conflict).toContain('- File: a.ts')
+  expect(t.states).toEqual([])
+  expect(t.merges).toEqual([])
+})
+
+test('level 3: a large conflict sends the job to build as before', async () => {
+  const text = `a\n<<<<<<< HEAD\n${'x\n'.repeat(40)}||||||| base\nold\n=======\n${'y\n'.repeat(40)}>>>>>>> origin/main\n`
+  const { ctx, t } = setup({}, [CONFLICT, UNMERGED('a.ts\n'), STAGES('a.ts')], { [`${WT}/a.ts`]: text })
+  await rejects(merge(ctx, t, 7), 'sync-conflict')
+  expect(t.states).toEqual(['build'])
+})
+
+const pending = (verdict: string): Record<string, string> => ({
+  [`${DIR}/merge/conflict.md`]: `# Conflict\n\n- Head: ${HEAD}\n- Merge: ${NEWBASE}\n- File: a.ts\n`,
+  [`${DIR}/merge/resolution.md`]: `STATUS: DONE\nCommit: ${RESOLVED}\n`,
+  [`${DIR}/merge/review-resolution.md`]: `VERDICT: ${verdict}\nCommit: ${RESOLVED}\n`,
+})
+const AT_RESOLVED: Reply[] = [
+  { argv: ['git', '-C', WT, 'rev-parse', 'HEAD'], result: { stdout: `${RESOLVED}\n` } },
+  { argv: ['git', '-C', WT, 'rev-list', '--parents', '-n', '1', RESOLVED], result: { stdout: `${RESOLVED} ${HEAD} ${NEWBASE}\n` } },
+]
+
+test('level 2: a passed resolution review merges without a new round', async () => {
+  const { ctx, t } = setup({ reads: [{ headRefOid: RESOLVED }] }, AT_RESOLVED, pending('PASS'))
+  const r = await merge(ctx, t, 7)
+  expect(r).toMatchObject({ state: 'done', head: RESOLVED })
+  expect(t.states).toEqual(['done'])
+  expect(t.merges).toEqual([{ pr: 9, subject: 'feat(x): y (#9)', sha: RESOLVED }])
+  expect(count(ctx.calls, 'git', '-C', WT, 'reset')).toBe(0)
+})
+
+test('level 2: a CHANGES review undoes the resolution and sends the job to build', async () => {
+  const { ctx, t } = setup({}, AT_RESOLVED, pending('CHANGES'))
+  await rejects(merge(ctx, t, 7), 'sync-conflict')
+  expect(ctx.calls).toContainEqual(['git', '-C', WT, 'reset', '--hard', HEAD])
+  expect(t.states).toEqual(['build'])
+  expect(t.merges).toEqual([])
+})
+
+test('level 2: a resolution commit without a passed review is not reviewed', async () => {
+  const tree: Reply = { argv: ['git', '-C', WT, 'merge-tree'], result: { stdout: 'tree\n' } }
+  const { ctx, t } = setup({}, [...AT_RESOLVED, tree])
+  await rejects(merge(ctx, t, 7), 'not-reviewed')
+})
+
+test('validateConfig checks merge.regenerate', () => {
+  const c = defaultConfig('u', 'main', [{ id: 'node', path: '.' }])
+  expect(validateConfig({ ...c, merge: { method: 'merge', regenerate: { 'a.ts': 'node gen.ts' } } })).toEqual([])
+  expect(validateConfig({ ...c, merge: { method: 'merge', regenerate: { 'a.ts': 1 } } })).toEqual(['merge.regenerate must map paths to commands'])
 })

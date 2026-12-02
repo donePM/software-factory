@@ -148,6 +148,13 @@ This loads the branch code in that process only.
   each compaction holds the lock folder `.factory/github-log.lock` (atomic mkdir). A write that
   a rate limit left pending goes out on the next tool call, a bot write (`bot: true`) again with the app token.
   The issue stays the truth.
+- Sync conflicts in the merge (`lib/integrate.ts`): a mechanical conflict (a file in
+  `merge.regenerate`, or hunks with an empty base side) the merge tool resolves and commits.
+  A small one (at most 3 files, 60 lines) gives `sync-resolve`: the tool writes
+  `<jobDir>/merge/conflict.md`, `factory:integrator` commits the merge (`merge/resolution.md`),
+  `factory:resolution-reviewer` checks `git show --remerge-diff` (`merge/review-resolution.md`),
+  and the merger runs again. `checkReviewed` accepts that merge commit only with a PASS for it.
+  A larger conflict, a CHANGES, or a red gate on a resolution resets it and sends the job to build.
 - Images: the `assets_upload` tool commits images below `.factory/jobs/` to
   `<issue>/<round>/<name>` on the orphan branch `factory-assets` (Git Data API,
   no force) and returns raw URLs pinned to the commit SHA.
@@ -179,7 +186,8 @@ This loads the branch code in that process only.
 - WAIT FOR ALL routed review files before the next step. It is a state rule,
   not a wait.
 - One worktree per job (`.factory/worktrees/<n>`, branch `factory/<n>`), created
-  by `job_create` from `origin/<base>`. Only the builder changes it. Agents never
+  by `job_create` from `origin/<base>`. Only the builder changes it, and the integrator for a
+  small sync conflict in the merge. Agents never
   push and have no GitHub access; `job_advance` pushes and opens the PR.
 - The gate runs from the plugin and config of the main checkout, never from the
   branch. A diff in `protectedPaths` fails it.

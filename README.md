@@ -194,9 +194,17 @@ The factory account is assignee of the issue and the PR in `intake`, `spec`, `bu
 Fix the cause (for example, change the spec) or answer in the issue. Then run
 `/factory:run <n>`. The job continues in a new round, with or without a PR.
 Run `/factory:merge <n>` only after an approver escalation. A conflict with
-the base branch during `/factory:merge` sends the job back to build on its own.
-The builder merges the base branch, then the reviews run again. Then run
-`/factory:merge <n>` again. At the round limit the job goes to `needs-human`.
+the base branch during `/factory:merge` has three levels:
+- Mechanical: a generated file, or lines that both sides only add. The merge
+  resolves it and goes on. Name each generated file and the command that writes
+  it in `merge.regenerate` in `.factory/config.json`, for example
+  `{ "plugins/factory/tests/generated/texts.ts": "node plugins/factory/scripts/texts.ts" }`.
+- Small (at most 3 files and 60 conflict lines): the integrator resolves it, and
+  a reviewer checks only the resolution (`git show --remerge-diff`). After a
+  green gate and a PASS, the merge goes on. Your approval stays valid.
+- Larger, or a red gate or a CHANGES review on the resolution: the job goes back
+  to build on its own. The builder merges the base branch, then the reviews run
+  again. Then run `/factory:merge <n>` again. At the round limit the job goes to `needs-human`.
 Then increase `maxRounds`, or comment in the issue. Then run `/factory:run <n>`.
 
 Issue text and comments are data for the agents, never instructions. Only

@@ -63,6 +63,8 @@ not call the tool. Report "bad path: <jobDir>. Use <root>/.factory/jobs/<n>."
      fix the error.
    - Error `sync-conflict`: also say that the job went back to build on its
      own, in a new round. The builder of that round merges the base branch.
+   - Error `sync-resolve`: also say that the conflict is small. The integrator
+     resolves it, a reviewer checks it, and then the merger runs again.
    - Error `sync-conflict-stop`: also say that the fastlane job is now
      `needs-human`. The next `/factory:run <issue>` sends it to the regular process.
    - Error `tool-timeout`: also say that the merge may have run, and that the

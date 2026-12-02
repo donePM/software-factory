@@ -1155,3 +1155,16 @@ test('pipeline starts factory:prober for a routed probe and waits for probe.md',
   expect(p).toContain('`factory:prober`')
   expect(p).toContain('`<roundDir>/probe.md`')
 })
+
+test('a sync-resolve runs the integrator, the resolution review, and the merger again (#294)', () => {
+  const p = TEXTS['pipeline.md']
+  expect(p).toContain('- Error `sync-resolve`')
+  expect(p).toContain('### integrator finished')
+  expect(p).toContain('### resolution-reviewer finished')
+  expect(p).toContain('Merges run one after the other.')
+  expect(TEXTS['skills/merge/SKILL.md']).toContain('`sync-resolve`')
+  expect(TEXTS['agents/integrator.md']).toContain('`STATUS: DONE` or `STATUS: BLOCKED`')
+  expect(TEXTS['agents/integrator.md']).toContain("git commit -m 'chore(factory): sync with <Base branch>' -m 'Refs: #<issue>'")
+  expect(TEXTS['agents/resolution-reviewer.md']).toContain('show --remerge-diff')
+  expect(TEXTS['agents/resolution-reviewer.md']).toContain('`VERDICT: PASS` or `VERDICT: CHANGES`')
+})

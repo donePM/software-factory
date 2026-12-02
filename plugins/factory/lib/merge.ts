@@ -3,6 +3,7 @@ import { loadConfig } from './config.ts'
 import { type CleanupReport, cleanupJob, closeTicket, finishMerged } from './cleanup.ts'
 import { FactoryError, must } from './exec.ts'
 import { gateJob } from './gatejob.ts'
+import { planConflict, resolveMechanical } from './integrate.ts'
 import { intakeComment, jobAdvance, jobSync, reviewedOf, verifyJob } from './job.ts'
 import { branchName, writeJob } from './jobfile.ts'
 import { stateOf } from './labels.ts'
@@ -59,14 +60,15 @@ async function record(t: Tracker, issue: number, pr: PrState, sha: string): Prom
 
 // HEAD must be the reviewed commit, or a chain of sync merges on top of it that earlier merge runs made.
 // Each sync merges the commit under it (first parent) and a base commit, with the tree that git makes from the two.
-async function checkReviewed(ctx: Ctx, wt: string, reviewed: string | null, origin: string, fix = REVIEW_FIX): Promise<string> {
+// Only the accepted commit, a conflict resolution with a passed review, can have another tree.
+async function checkReviewed(ctx: Ctx, wt: string, reviewed: string | null, origin: string, fix = REVIEW_FIX, accepted: string | null = null): Promise<string> {
   if (reviewed === null) throw notReviewed('the job has no reviewed commit', fix)
   const head = await must(ctx, ['git', '-C', wt, 'rev-parse', 'HEAD'])
   for (let c = head; c !== reviewed;) {
     const [, first, second, ...rest] = (await must(ctx, ['git', '-C', wt, 'rev-list', '--parents', '-n', '1', c])).split(/\s+/)
     const clean = first !== undefined && second !== undefined && rest.length === 0
       && (await ctx.run(['git', '-C', wt, 'merge-base', '--is-ancestor', second, origin])).exitCode === 0
-      && await sameTree(ctx, wt, c, first, second)
+      && (c === accepted || await sameTree(ctx, wt, c, first, second))
     if (!clean) throw notReviewed(`HEAD ${head} is not the reviewed commit ${reviewed}`, fix)
     c = first
   }
@@ -79,18 +81,54 @@ async function sameTree(ctx: Ctx, wt: string, commit: string, a: string, b: stri
   return made.stdout.split('\n', 1)[0]?.trim() === (await must(ctx, ['git', '-C', wt, 'rev-parse', `${commit}^{tree}`]))
 }
 
-// Merges origin/<base> into the worktree. It undoes a conflict and returns false.
-async function syncBase(ctx: Ctx, wt: string, issue: number, base: string): Promise<boolean> {
+type Synced = { outcome: 'synced' | 'conflict' } | { outcome: 'resolved' | 'small'; files: string[] }
+
+// Merges origin/<base> into the worktree. With regenerate, it resolves a mechanical conflict and commits it.
+// It undoes each other conflict: 'small' goes to the integrator, 'conflict' to build.
+async function syncBase(ctx: Ctx, wt: string, issue: number, base: string, regenerate?: Record<string, string>): Promise<Synced> {
   const origin = `origin/${base}`
-  const sync = await ctx.run(['git', '-C', wt, 'merge', '--no-edit', '-m', `chore(factory): sync with ${base}`, '-m', `Refs: #${issue}`, origin])
-  if (sync.exitCode === 0) return true
+  const message = ['-m', `chore(factory): sync with ${base}`, '-m', `Refs: #${issue}`]
+  const sync = await ctx.run(['git', '-C', wt, 'merge', '--no-edit', ...message, origin])
+  if (sync.exitCode === 0) return { outcome: 'synced' }
   // Only a stopped merge leaves MERGE_HEAD. Other failures (lock, disk, bad ref) are no conflict.
   const conflict = (await ctx.run(['git', '-C', wt, 'rev-parse', '-q', '--verify', 'MERGE_HEAD'])).exitCode === 0
   if (!conflict) {
     throw new FactoryError('sync-failed', `git merge ${origin} failed in ${wt}: ${(sync.stderr || sync.stdout).trim()}`, 'Fix the git problem in the worktree. Then merge again. The label did not change.')
   }
+  const plan = regenerate === undefined ? null : await planConflict(ctx, wt, regenerate)
+  if (plan?.level === 'mechanical' && await resolveMechanical(ctx, wt, plan, regenerate ?? {}, message)) return { outcome: 'resolved', files: plan.files }
   await ctx.run(['git', '-C', wt, 'merge', '--abort'])
-  return false
+  return plan?.level === 'small' ? { outcome: 'small', files: plan.files } : { outcome: 'conflict' }
+}
+
+const CONFLICT_FILES = ['conflict.md', 'resolution.md', 'review-resolution.md']
+const HEAD_LINE = /^- Head: ([0-9a-f]{40})$/m
+const COMMIT_LINE = /^Commit: ([0-9a-f]{40})$/m
+
+async function readOr(ctx: Ctx, p: string): Promise<string | null> {
+  return await ctx.fs.exists(p) ? ctx.fs.read(p) : null
+}
+
+// A level 2 conflict is pending when <jobDir>/merge/conflict.md exists. from is the head before the integrator.
+// accepted is the integrator's merge commit, only when the resolution review passed and HEAD is that commit.
+async function pendingResolution(ctx: Ctx, wt: string, dir: string, origin: string): Promise<{ from: string; accepted: string | null } | null> {
+  const from = HEAD_LINE.exec(await readOr(ctx, `${dir}/merge/conflict.md`) ?? '')?.[1]
+  if (from === undefined) return null
+  const resolution = await readOr(ctx, `${dir}/merge/resolution.md`) ?? ''
+  const review = await readOr(ctx, `${dir}/merge/review-resolution.md`) ?? ''
+  const commit = COMMIT_LINE.exec(review)?.[1]
+  if (!resolution.startsWith('STATUS: DONE') || !review.startsWith('VERDICT: PASS') || commit === undefined || COMMIT_LINE.exec(resolution)?.[1] !== commit) {
+    return { from, accepted: null }
+  }
+  const head = await must(ctx, ['git', '-C', wt, 'rev-parse', 'HEAD'])
+  const [, first, second, ...rest] = (await must(ctx, ['git', '-C', wt, 'rev-list', '--parents', '-n', '1', commit])).split(/\s+/).filter(x => x !== '')
+  const ok = head === commit && first === from && second !== undefined && rest.length === 0
+    && (await ctx.run(['git', '-C', wt, 'merge-base', '--is-ancestor', second, origin])).exitCode === 0
+  return { from, accepted: ok ? commit : null }
+}
+
+const clearResolution = async (ctx: Ctx, dir: string): Promise<void> => {
+  await ctx.run(['rm', '-f', ...CONFLICT_FILES.map(f => `${dir}/merge/${f}`)])
 }
 
 // After a sync conflict: a new build round with sync.md, so the builder merges the base branch.
@@ -108,6 +146,15 @@ async function toBuild(ctx: Ctx, t: Tracker, issue: number, from: State, round: 
   await t.comment(issue, `The sync with the base branch has a conflict: ${reason} Round ${next.round} starts. The builder merges ${origin}. Then the reviews run again.`)
   return next
 }
+
+const renderConflict = (head: string, target: string, files: string[], regenerate: Record<string, string>): string => [
+  '# Conflict', '',
+  `- Head: ${head}`,
+  `- Merge: ${target}`,
+  ...files.map(f => `- File: ${f}`),
+  ...files.filter(f => regenerate[f] !== undefined).map(f => `- Regenerate: ${f}: ${regenerate[f]}`),
+  '',
+].join('\n')
 
 const conflictReason = (origin: string, branch: string): string => `merging ${origin} into ${branch} has a conflict.`
 const fastlaneStop = (issue: number): string => `A fastlane job has no build round. Run /factory:run ${issue}. The job goes to the regular process.`
@@ -135,8 +182,11 @@ async function syncOthers(ctx: Ctx, t: Tracker, merged: number, base: string): P
       const { job } = await jobSync(ctx, t, m)
       await verifyJob(ctx, t, await t.get(m), job)
       await must(ctx, ['git', '-C', job.worktree, 'fetch', 'origin', base])
+      // The integrator works in this worktree: the next merge of the job syncs it.
+      if (await ctx.fs.exists(`${job.jobDir}/merge/conflict.md`)) continue
       await checkReviewed(ctx, job.worktree, job.reviewed, `origin/${base}`)
-      if (await syncBase(ctx, job.worktree, m, base)) {
+      // shortcut: no conflict resolution here, a later merge would not accept the commit. Upgrade when such conflicts are common.
+      if ((await syncBase(ctx, job.worktree, m, base)).outcome === 'synced') {
         await must(ctx, ['git', '-C', job.worktree, 'push', 'origin', `HEAD:refs/heads/${branchName(m)}`])
         syncs.push({ issue: m, outcome: 'synced' })
       } else {
@@ -189,12 +239,12 @@ export async function merge(ctx: Ctx, t: Tracker, n: number): Promise<MergeResul
   const wt = job.worktree
 
   await must(ctx, ['git', '-C', wt, 'fetch', 'origin', base])
-  const reviewed = await checkReviewed(ctx, wt, job.reviewed, origin, await reviewFix(t, ticket))
-  if (!(await syncBase(ctx, wt, issue, base))) {
-    // A merge start approves the reviewed commit. The approval comment carries it over the sync round,
-    // so the approver of that round does not ask an answered escalation again.
+  const fix = await reviewFix(t, ticket)
+  // The conflict goes to build. A merge start approves the reviewed commit. The approval comment carries it
+  // over the sync round, so the approver of that round does not ask an answered escalation again.
+  const stop = async (reviewed: string, why = ''): Promise<never> => {
     await record(t, issue, found, reviewed)
-    const reason = conflictReason(origin, job.branch)
+    const reason = `${conflictReason(origin, job.branch)}${why}`
     const next = await toBuild(ctx, t, issue, state, job.round, origin, job.branch)
     if (job.round === 0) {
       throw new FactoryError('sync-conflict-stop', reason, `The factory undid the merge. The job is needs-human: a fastlane job has no build round. Run /factory:run ${issue}. The job goes to the regular process.`)
@@ -205,6 +255,33 @@ export async function merge(ctx: Ctx, t: Tracker, n: number): Promise<MergeResul
     throw new FactoryError('sync-conflict', reason, `The factory undid the merge and started round ${next.round}. Follow pipeline.md as /factory:run ${issue}. The builder merges ${origin}. Then the reviews run again.`)
   }
 
+  const pending = await pendingResolution(ctx, wt, job.jobDir, origin)
+  if (pending !== null && pending.accepted === null) {
+    // The integrator gave up, or the review of its resolution did not pass: undo it.
+    await must(ctx, ['git', '-C', wt, 'reset', '--hard', pending.from])
+    await clearResolution(ctx, job.jobDir)
+    await stop(await checkReviewed(ctx, wt, job.reviewed, origin, fix), ' The conflict resolution did not pass its review.')
+  }
+  const reviewed = await checkReviewed(ctx, wt, job.reviewed, origin, fix, pending?.accepted ?? null)
+  if (pending !== null) await clearResolution(ctx, job.jobDir)
+  const before = await must(ctx, ['git', '-C', wt, 'rev-parse', 'HEAD'])
+  const synced = await syncBase(ctx, wt, issue, base, cfg.merge.regenerate ?? {})
+  if (synced.outcome === 'conflict') await stop(reviewed)
+  if (synced.outcome === 'small') {
+    // Level 2: the state stays, so the approval of this merge start stays valid for the next merger.
+    await record(t, issue, found, reviewed)
+    const target = await must(ctx, ['git', '-C', wt, 'rev-parse', origin])
+    await ctx.fs.write(`${job.jobDir}/merge/conflict.md`, renderConflict(before, target, synced.files, cfg.merge.regenerate ?? {}))
+    await t.comment(issue, `The sync with the base branch has a small conflict in ${synced.files.join(', ')}. The integrator resolves it. A reviewer checks the resolution. Then the merge goes on.`)
+    throw new FactoryError('sync-resolve', `${conflictReason(origin, job.branch)} The conflict is small: ${synced.files.join(', ')}.`,
+      `The factory undid the merge. Start factory:integrator with ${job.jobDir}. Follow pipeline.md: the resolution review and the merger follow. The approval stays valid.`)
+  }
+  if (synced.outcome === 'resolved') {
+    await t.comment(issue, `The factory resolved a mechanical conflict with the base branch in ${synced.files.join(', ')}.`)
+  }
+  // A resolution that the gate finds red goes to build. The merge commit of the resolution does not stay.
+  const resolvedFrom = synced.outcome === 'resolved' ? before : pending?.from ?? null
+
   const head = async (): Promise<string> => must(ctx, ['git', '-C', wt, 'rev-parse', 'HEAD'])
   const sha = await head()
   // The gate and later checks compare against the base the branch now has.
@@ -214,6 +291,10 @@ export async function merge(ctx: Ctx, t: Tracker, n: number): Promise<MergeResul
   await t.upsertComment(issue, 'intake', intakeComment(job, intake))
 
   const gate = await gateJob(ctx, issue, 'merge')
+  if (gate.verdict !== 'PASS' && resolvedFrom !== null) {
+    await must(ctx, ['git', '-C', wt, 'reset', '--hard', resolvedFrom])
+    await stop(reviewed, ` The gate is red on the conflict resolution. See ${job.jobDir}/merge/checks.md.`)
+  }
   if (gate.verdict !== 'PASS') throw new FactoryError('gate-failed', gate.report, `Fix the failures. Then merge again. See ${job.jobDir}/merge/checks.md.`)
   if ((await head()) !== sha) throw new FactoryError('gate-not-green', 'HEAD moved during the gate', 'Merge again.')
   await must(ctx, ['git', '-C', wt, 'push', 'origin', `${sha}:refs/heads/${job.branch}`])
