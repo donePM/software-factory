@@ -102,6 +102,10 @@ This loads the branch code in that process only.
   section. Only "start" creates the slice issues through `issue_create`.
   The auditor reads the repo, or one folder of it, and writes
   `.factory/audit/audit.md` with ranked findings. `/factory:audit [part]` starts it.
+  `/factory:audit security [part]` passes the auditor a second line with the path of `asvs.md`. It then writes
+  `.factory/audit/security.md` (ASVS checklist and open requirements). Picked requirements become issues with the
+  label `security` (`issue_create` item `labels`), and `security_md` writes the checklist into `SECURITY.md`
+  between `<!-- factory:asvs:start|end -->`.
   An intake with `LANE: fastlane` goes to `fastlane`: the fastlane agent runs only the
   `## Fastlane plan` and writes `fastlane.md`. The gate runs as round `fastlane`
   (`<jobDir>/fastlane/checks.md`), and `job_advance` with `to: approved` pushes and opens the PR.

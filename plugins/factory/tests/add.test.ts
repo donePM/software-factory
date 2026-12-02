@@ -141,3 +141,22 @@ test('issue_search passes the query to gh', async () => {
   expect(ctx.calls.find(c => c[4] === 'search/issues')).toContain('q=repo:a/b is:issue login page')
   expect(await issueSearch(fakeTracker().t, 'q')).toEqual([{ number: 3, title: 'hit q', labels: ['factory'] }])
 })
+
+test('issue_create adds the extra labels of an item after factory', async () => {
+  const { t, made } = fakeTracker()
+  await issueCreate(t, { items: [{ title: 'Fix V2.1', body: 'b', labels: ['security'] }, { title: 'Other', body: 'b' }] })
+  expect(made.map(m => m.labels)).toEqual([['factory', 'security'], ['factory']])
+  const parked = fakeTracker()
+  await issueCreate(parked.t, { park: true, items: [{ title: 'Fix V2.1', body: 'b', labels: ['security'] }] })
+  expect(parked.made[0]!.labels).toEqual(['security'])
+})
+
+test('issue_create refuses status labels and empty labels', async () => {
+  const { t, made } = fakeTracker()
+  await bad(issueCreate(t, { items: [{ title: 'a', body: 'b', labels: ['factory:approved'] }] }))
+  await bad(issueCreate(t, { items: [{ title: 'a', body: 'b', labels: [' '] }] }))
+  await bad(issueCreate(t, { items: [{ title: 'a', body: 'b', labels: ['factory'] }] }))
+  expect(made).toEqual([])
+  const schema = TOOLS.find(d => d.name === 'issue_create')!.inputSchema as { properties: { items: { items: { properties: Record<string, unknown> } } } }
+  expect(schema.properties.items.items.properties.labels).toEqual({ type: 'array', items: { type: 'string', minLength: 1 } })
+})

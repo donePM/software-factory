@@ -2,6 +2,7 @@ import type { EngineInterface, HookFailure, Register, RenderElement, UiPressArgu
 import { FactoryError } from '../lib/exec.ts'
 import { issueCreate, issueSearch } from '../lib/add.ts'
 import { appCreate } from '../lib/app.ts'
+import { securityMd } from '../lib/asvs.ts'
 import { uploadAssets } from '../lib/assets.ts'
 import { cleanupJob, sweep } from '../lib/cleanup.ts'
 import { issueComment } from '../lib/comment.ts'
@@ -225,7 +226,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'issue_create',
     description:
-      'Create GitHub issues in order, each with the label factory (none when park is true). dependsOnRefs names the ref of an earlier item and becomes a Depends on line. Returns ref, number and url for each issue. priority sets the issue field Priority by its option name. With the board on, it adds a Backlog card for each issue. Priority and board problems come back as warnings next to created. Creates nothing when the input is bad.',
+      'Create GitHub issues in order, each with the label factory (none when park is true) and the extra labels of the item. dependsOnRefs names the ref of an earlier item and becomes a Depends on line. Returns ref, number and url for each issue. priority sets the issue field Priority by its option name. With the board on, it adds a Backlog card for each issue. Priority and board problems come back as warnings next to created. Creates nothing when the input is bad.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -241,6 +242,7 @@ export const TOOLS: ToolDef[] = [
               ref: { type: 'string', minLength: 1 },
               dependsOnRefs: { type: 'array', items: { type: 'string' } },
               priority: { type: 'string', enum: PRIORITIES },
+              labels: { type: 'array', items: { type: 'string', minLength: 1 } },
             },
             required: ['title', 'body'],
             additionalProperties: false,
@@ -256,6 +258,12 @@ export const TOOLS: ToolDef[] = [
       const tracker = githubTracker(ctx, repoFromUrl(cfg.tracker.url))
       return issueCreate(tracker, input, ns => addToBacklog(ctx, tracker, cfg, ns))
     },
+  },
+  {
+    name: 'security_md',
+    description: 'Write the ASVS checklist of .factory/audit/security.md into SECURITY.md between <!-- factory:asvs:start --> and <!-- factory:asvs:end -->. Changes no other text. Appends the markers when they are missing and creates SECURITY.md when it is missing. Commits nothing.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    handler: ctx => securityMd(ctx),
   },
   {
     name: 'issue_comment',

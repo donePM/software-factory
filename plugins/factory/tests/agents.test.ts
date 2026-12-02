@@ -382,10 +382,10 @@ test('auditor language block reads config.json and repeats the STE rules', () =>
   }
 })
 
-test('auditor write rules allow only audit.md and read-only Bash', () => {
+test('auditor write rules allow only audit.md or security.md and read-only Bash', () => {
   expect(AUDITOR_WRITE.split('\n')[0]).toBe('## Write')
   for (const s of [
-    'Write only `<root>/.factory/audit/audit.md`.',
+    'Write only `<root>/.factory/audit/audit.md` (`security.md` in the ASVS mode).',
     'Do not change code.',
     'Do not write other files.',
     'Use Bash only for commands that change no file',
@@ -499,7 +499,7 @@ test('audit skill starts the auditor with one absolute path', () => {
   expect(Object.keys(keys)).toEqual(['name', 'description', 'argument-hint', 'disable-model-invocation'])
   expect(keys.name).toBe('audit')
   expect(keys.description ?? '').toMatch(/^\S.+\.$/)
-  expect(keys['argument-hint']).toBe('[part]')
+  expect(keys['argument-hint']).toBe('[security] [part]')
   expect(keys['disable-model-invocation']).toBe('true')
   expect(AUDIT_SKILL_STEPS).toContain('Start `factory:auditor` with `run_in_background: true`.')
   expect(AUDIT_SKILL_STEPS).toContain('The prompt holds only the absolute path from step 1. Add no other text.')
@@ -538,6 +538,34 @@ test('audit skill body holds the problem, the fix, and file:line', () => {
   expect(AUDIT_SKILL_STEPS).toContain('one item for each remaining pick, in finding order')
   expect(AUDIT_SKILL_STEPS).toContain('`body`: the problem, the fix, and the `file:line` of the finding.')
   for (const s of ['`warnings`', '`bad-input`', '`partial-create`']) expect(AUDIT_SKILL_STEPS).toContain(s)
+})
+
+const AUDIT_SECURITY = block(['skills/audit/SKILL.md'], '## Security mode', '9. Report')
+const AUDITOR_ASVS = block(['agents/auditor.md'], '## ASVS mode', '1. V2.2 L1:')
+
+test('audit skill security mode passes two paths and creates security issues only after the pick', () => {
+  expect(AUDIT_SECURITY).toContain('The prompt holds two lines: the absolute path from step 1, and the absolute path `${CLAUDE_PLUGIN_ROOT}/asvs.md`.')
+  expect(AUDIT_SECURITY).toContain('read `<root>/.factory/audit/security.md`')
+  const steps = AUDIT_SECURITY.split(/\n(?=\d+\. )/)
+  const pick = steps.findIndex(s => s.includes('Read the pick'))
+  expect(pick).toBeGreaterThan(-1)
+  for (const s of steps.slice(0, pick)) {
+    expect(s).not.toContain('issue_create')
+    expect(s).not.toContain('security_md')
+  }
+  expect(AUDIT_SECURITY).toContain('`labels`: `["security"]`.')
+  expect(AUDIT_SECURITY).toContain('L1 picks first')
+  expect(AUDIT_SECURITY).toContain('Call `mcp__factory__security_md`.')
+  expect(AUDIT_SECURITY).toContain('`<!-- factory:asvs:start -->` and `<!-- factory:asvs:end -->`')
+})
+
+test('auditor ASVS mode writes a checklist and L1 findings first', () => {
+  expect(AUDITOR_ASVS).toContain('Write `<root>/.factory/audit/security.md` in place of `audit.md`.')
+  expect(AUDITOR_ASVS).toContain('Read `<asvs>`.')
+  expect(AUDITOR_ASVS).toContain('`| <ID> | <L1 or L2> | <pass, open, or n/a> | <evidence> |`')
+  expect(AUDITOR_ASVS).toContain('Put all L1 findings first, then the L2 findings.')
+  expect(AUDITOR_ASVS).toContain('No case, no finding')
+  expect(AUDITOR_ASVS).toContain('STATUS: DONE\n\n## Checklist\n')
 })
 
 const ADD_SKILL_STEPS = block(['skills/add/SKILL.md'], '6. After the', '   - When the')
