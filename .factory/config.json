@@ -9,7 +9,10 @@
   "baseBranch": "main",
   "merge": {
     "method": "merge",
-    "auto": true
+    "auto": true,
+    "regenerate": {
+      "tests/generated/texts.ts": "node plugins/factory/scripts/texts.ts"
+    }
   },
   "repo": {
     "standard": 1
