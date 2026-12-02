@@ -193,10 +193,14 @@ Read the first line of `spec.md`.
 
 ### gate-runner finished
 Take `attempts` from the `job_sync` of this event. It did not grow over the
-remembered count, or the agent reports a tool error: the gate did not run. Call
-`job_advance` with `to: needs-human` and the reason
-`gate did not run in round <N>: <error text>`. Else read the first line of
-`<roundDir>/checks.md`.
+remembered count, or the agent reports a tool error: the gate did not run.
+- The first time in this round: start `factory:gate-runner` one more time.
+  Give it the same `<roundDir>`. Remember the retry for this job and round.
+  <!-- shortcut: the retry count is lost on a restart, upgrade when restarts cause loops -->
+- Again after the retry: call `job_advance` with `to: needs-human`. Use the
+  reason `gate did not run in round <N>: <error text>`.
+
+Else read the first line of `<roundDir>/checks.md`.
 - `VERDICT: PASS`: call `job_advance` with `to: review`. It reuses the
   result of the gate-runner at the same HEAD. Start all reviewers in the
   `reviewers` list of the result. Start them in one message.

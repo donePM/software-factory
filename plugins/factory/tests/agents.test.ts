@@ -913,3 +913,15 @@ test('pipeline retries a transient auto-merge error once by its error code', () 
   expect(t).toContain('- Another error, or an error after the retry: show the error text and its `Fix` line.')
   for (const s of sentences(MERGER_FINISHED.split('\n').slice(1).join('\n').replace(/<!--.*-->/g, ''))) expect(s.trim().split(/\s+/).length).toBeLessThanOrEqual(20)
 })
+
+const GATE_FINISHED = block(['pipeline.md'], '### gate-runner finished', '### a reviewer finished')
+
+test('pipeline retries the gate-runner once when the gate did not run', () => {
+  const t = oneLine(GATE_FINISHED)
+  expect(t).toContain('the gate did not run. - The first time in this round: start `factory:gate-runner` one more time. Give it the same `<roundDir>`.')
+  expect(t).toContain('- Again after the retry: call `job_advance` with `to: needs-human`. Use the reason `gate did not run in round <N>: <error text>`.')
+  expect(t.indexOf('The first time in this round')).toBeLessThan(t.indexOf('Again after the retry'))
+  expect(t).toContain('`VERDICT: FAIL` and `checks.md` has a `## Host problem` section: call `job_advance` with `to: needs-human`')
+  const retry = GATE_FINISHED.slice(0, GATE_FINISHED.indexOf('Else read the first line'))
+  for (const s of sentences(retry.split('\n').slice(1).join('\n').replace(/<!--.*-->/g, ''))) expect(s.trim().split(/\s+/).length).toBeLessThanOrEqual(20)
+})
