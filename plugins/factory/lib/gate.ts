@@ -339,9 +339,11 @@ export async function runGate(ctx: Ctx, input: GateInput): Promise<GateResult> {
   const changedScripts = [...new Set([...(await scriptsChanged(ctx, wt, ds, read)), ...runnerFiles])]
 
   const red = steps.filter(s => s.exitCode !== 0)
+  // Untested code must not pass: when every step was skipped as not runnable, no step ran.
+  const noneRan = steps.length > 0 && steps.every(s => s.skipped !== undefined)
   // A job gate needs the configured stacks: with none, a branch could drop a stack and its checks.
   const noStacks = input.jobDir !== undefined && refs.length === 0
-  const verdict = red.length + stale.length + unpinned.length + commits.length + prot.length + dirty.length + changedScripts.length + missingStacks.length + limit.length + grown.length > 0 || steps.length === 0 || titleProblem !== null || noStacks ? 'FAIL' : 'PASS'
+  const verdict = red.length + stale.length + unpinned.length + commits.length + prot.length + dirty.length + changedScripts.length + missingStacks.length + limit.length + grown.length > 0 || steps.length === 0 || noneRan || titleProblem !== null || noStacks ? 'FAIL' : 'PASS'
 
   const lines: string[] = [`VERDICT: ${verdict}`, '', '## Summary', '']
   const skipped = steps.filter(s => s.skipped !== undefined).length
@@ -365,6 +367,7 @@ export async function runGate(ctx: Ctx, input: GateInput): Promise<GateResult> {
   if (prot.length > 0) lines.push('', '## Protected paths', ...prot.map(p => `- ${p}`))
   if (dirty.length > 0) lines.push('', '## Working tree', ...dirty.map(d => `- ${d}`))
   if (missingStacks.length > 0) lines.push('', '## Stacks not detected', ...missingStacks.map(m => `- ${m}`))
+  if (noneRan) lines.push('', '## No step ran', '- Every step was skipped as not runnable here. Fix: install the missing tool (for swift, full Xcode) or run the gate on a machine that has it.')
   if (steps.length === 0) lines.push('', '## No steps', '- No step ran.')
   if (noStacks) lines.push('', '## No stacks', '- .factory/config.json lists no stacks. Run /factory:setup to write them.')
   if (changedScripts.length > 0) lines.push('', '## Scripts changed', ...changedScripts.map(p => `- ${p}`))

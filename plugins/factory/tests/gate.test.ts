@@ -634,14 +634,16 @@ test('a regular round has no diff limit', async () => {
   expect(ctx.calls.some(c => c.includes('--numstat'))).toBe(false)
 })
 
-test('a stack that is not runnable here skips its steps and is not red', async () => {
+test('a gate where every step is skipped as not runnable fails', async () => {
   const ctx = make({
     stacks: [{ id: 'swift', path: '.' }],
     ls: 'Notes.xcodeproj/project.pbxproj\n',
     replies: [{ argv: ['xcodebuild', '-version'], result: { exitCode: 1 } }],
   })
   const r = await runGate(ctx, { worktree: WT, round: 'setup' })
-  expect(r.verdict).toBe('PASS')
+  expect(r.verdict).toBe('FAIL')
+  expect(r.report).toContain('## No step ran')
+  expect(r.report).toContain('Install Xcode')
   expect(r.steps.length).toBeGreaterThan(0)
   expect(r.steps.every(s => s.skipped !== undefined && s.exitCode === 0)).toBe(true)
   expect(ctx.calls.some(c => c[0] === 'xcodebuild' && c[1] === 'test')).toBe(false)
