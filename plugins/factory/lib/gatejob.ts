@@ -1,7 +1,7 @@
 import { loadConfig } from './config.ts'
 import { FactoryError } from './exec.ts'
 import { runGate, type GateResult } from './gate.ts'
-import { jobDir, readJob } from './jobfile.ts'
+import { jobDir, jobPort, readJob } from './jobfile.ts'
 import type { Ctx } from './types.ts'
 
 const NO_JOB = 'Run job_create first.'
@@ -47,7 +47,7 @@ export async function gateJob(ctx: Ctx, n: number, round: string): Promise<GateR
   await checkBase(ctx, job.worktree, job.base, `origin/${baseBranch}`)
   const base = await mergeBase(ctx, job.worktree, baseBranch)
   const before = await headOf(ctx, job.worktree)
-  const result = await runGate(ctx, { worktree: job.worktree, round, base, prTitle: title, jobDir: dir })
+  const result = await runGate(ctx, { worktree: job.worktree, round, base, prTitle: title, jobDir: dir, port: jobPort(n) })
   const key = keyOf(ctx, n, round)
   passed.delete(key)
   if (result.verdict === 'PASS' && before !== '' && (await headOf(ctx, job.worktree)) === before) passed.set(key, before)

@@ -932,6 +932,13 @@ test('pipeline retries the gate-runner once when the gate did not run', () => {
   for (const s of sentences(retry.split('\n').slice(1).join('\n').replace(/<!--.*-->/g, ''))) expect(s.trim().split(/\s+/).length).toBeLessThanOrEqual(20)
 })
 
+test('ui-reviewer starts the app on the job port', () => {
+  const t = lastSection(TEXTS['agents/ui-reviewer.md'], 'Screenshots') ?? ''
+  expect(t).toContain('`PORT`')
+  expect(t).toContain('`<jobDir>/job.md`')
+  expect(t).toContain('http://localhost:<Port>')
+})
+
 const RULE_TOOLS = block(['pipeline.md'], '- Call only these short tools.', '  `mcp__factory__merge`')
 const WATCH = block(['pipeline.md'], '## Watch', '## End')
 const END = TEXTS['pipeline.md'].slice(TEXTS['pipeline.md'].indexOf('## End'))

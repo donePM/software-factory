@@ -7,7 +7,7 @@ import type { Detection, ReadFile, Step, StepName } from './stacks/types.ts'
 import { renderTexts, TEXTS_MODULE, TEXTS_SCRIPT } from './texts.ts'
 import type { Ctx } from './types.ts'
 
-export type GateInput = { worktree: string; round: string; base?: string; prTitle?: string; jobDir?: string }
+export type GateInput = { worktree: string; round: string; base?: string; prTitle?: string; jobDir?: string; port?: number }
 // A custom check of the config runs as a step with the name 'check' and the stack 'custom'.
 type Run = Omit<Step, 'name'> & { name: StepName | 'check' }
 export type StepResult = Run & { exitCode: number; ms: number; skipped?: string }
@@ -195,7 +195,8 @@ export async function runGate(ctx: Ctx, input: GateInput): Promise<GateResult> {
   const host: string[] = []
   for (const s of planned) {
     const t0 = ctx.now().getTime()
-    const r = await ctx.run(s.argv, { cwd: s.cwd, timeoutMs: STEP_TIMEOUT_MS })
+    const opts = { cwd: s.cwd, timeoutMs: STEP_TIMEOUT_MS }
+    const r = await ctx.run(s.argv, s.name === 'start' && input.port !== undefined ? { ...opts, env: { PORT: String(input.port) } } : opts)
     steps.push({ ...s, exitCode: r.exitCode, ms: ctx.now().getTime() - t0 })
     if (s.stack === 'claude-plugin' && s.name === 'typecheck') {
       const m = /engine types: used (\S+|committed \S+), wanted (\S+)/.exec(r.stdout)
