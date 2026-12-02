@@ -80,6 +80,8 @@ root as `<root>`. `<jobDir>` is `<root>/.factory/jobs/<n>`. `<roundDir>` is
    and `waiting` so that the job nearest to `done` comes first.
    Without `issue`, a job in `approved` or `needs-human` holds new issues.
    Then `heldBy` names these jobs, and `next` holds only unblocked jobs.
+   The operator can set `queue.hold: false` in `.factory/config.json`.
+   Then no job holds new issues, `heldBy` is empty, and new issues start.
    A `needs-human` job is unblocked when the operator commented or changed the
    spec after the stop. `queue` puts it first in `ready` with `unblocked: true`.
 3. For each running job without an agent in this session, in the order of

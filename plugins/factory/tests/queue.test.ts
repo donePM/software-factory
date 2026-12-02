@@ -274,6 +274,26 @@ test('queue holds new issues while a job waits in approved or needs-human', asyn
   expect(nums(free.next)).toEqual([3])
 })
 
+test('queue starts new issues while jobs wait with queue.hold false', async () => {
+  const tr = tracker([T(3), T(2, ['factory:needs-human']), T(1, ['factory:approved'])], [human(2, [stopAt(1, '2026-01-02T00:00:00Z')])])
+  const q = await queue(ctx, tr, { ...cfg, queue: { hold: false } })
+  expect(q.heldBy).toEqual([])
+  expect(nums(q.waiting)).toEqual([1, 2])
+  expect(nums(q.next)).toEqual([3])
+  const answer = C(2, 'op', 'Use the old API.', '2026-01-03T00:00:00Z')
+  const tr2 = tracker([T(3), T(2, ['factory:needs-human']), T(1, ['factory:approved'])], [human(2, [stopAt(1, '2026-01-02T00:00:00Z'), answer])])
+  const q2 = await queue(ctx, tr2, { ...cfg, concurrency: 1, queue: { hold: false } })
+  expect(nums(q2.ready)).toEqual([2, 3])
+  expect(nums(q2.next)).toEqual([2])
+})
+
+test('queue keeps the hold with queue.hold true', async () => {
+  const tr = tracker([T(3), T(2, ['factory:needs-human']), T(1, ['factory:approved'])], [human(2, [stopAt(1, '2026-01-02T00:00:00Z')])])
+  const q = await queue(ctx, tr, { ...cfg, queue: { hold: true } })
+  expect(q.heldBy).toEqual([1, 2])
+  expect(q.next).toEqual([])
+})
+
 test('queue gives the free slot to an unblocked needs-human job first', async () => {
   const answer = C(2, 'op', 'Use the old API.', '2026-01-03T00:00:00Z')
   const tr = tracker([T(1, [], P('Urgent')), T(2, ['factory:needs-human'])], [human(2, [stopAt(1, '2026-01-02T00:00:00Z'), answer])])
