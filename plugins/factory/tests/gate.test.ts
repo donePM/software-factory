@@ -534,6 +534,21 @@ test('the start step gets the job port as PORT', async () => {
   expect(setup.filter(r => r.env !== undefined)).toEqual([])
 })
 
+test('the gate skips a default start step, a configured one runs', async () => {
+  const composer = '{"require":{"php":"^8.3"}}'
+  const files = { '/repo/composer.json': composer, [`${WT}/composer.json`]: composer, [`${WT}/artisan`]: '' }
+  const run = async (stacks: StackRef[]) => {
+    const ctx = make({ stacks, files, ls: 'composer.json\nartisan\n' })
+    await runGate(ctx, { worktree: WT, round: 'setup', port: 20178 })
+    return ctx.calls.map(c => c.join(' '))
+  }
+  const plain = await run([{ id: 'php', path: '.' }])
+  expect(plain).toContain('php artisan test')
+  expect(plain.some(c => c.includes('artisan serve'))).toBe(false)
+  const set = await run([{ id: 'php', path: '.', steps: { start: 'php artisan serve --once' } }])
+  expect(set).toContain('sh -c php artisan serve --once')
+})
+
 const numstat = (out: string): Reply[] => [{ argv: git('diff', '--numstat'), result: { stdout: out } }, ...baseReplies()]
 
 test('a fastlane gate passes within the diff limit', async () => {

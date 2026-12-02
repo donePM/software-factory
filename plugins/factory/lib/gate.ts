@@ -218,7 +218,9 @@ export async function runGate(ctx: Ctx, input: GateInput): Promise<GateResult> {
   const missingStacks = refs.filter(r => !all.some(d => d.stack === r.id && d.path === r.path)).map(r => `${r.id} ${r.path}`)
   // shortcut: script files of a check are not protected by default, upgrade when operators forget to protect them
   const checks: Run[] = (cfg.checks ?? []).map(c => ({ name: 'check', argv: ['sh', '-c', c], cwd: wt, source: 'config', stack: 'custom' }))
-  const planned: Run[] = [...planGate(await resolveSteps(ctx, wt, read, refs, ds), ds), ...checks]
+  // A default start step serves the app for the probe and the UI review; it never ends, so the gate skips it.
+  const own = planGate(await resolveSteps(ctx, wt, read, refs, ds), ds).filter(s => s.name !== 'start' || s.source !== 'default')
+  const planned: Run[] = [...own, ...checks]
   const stale = await staleTexts(ctx, wt, ds)
   const unpinned = await unpinnedActions(ctx, wt)
 
