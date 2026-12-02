@@ -1,5 +1,6 @@
 import { CC_ERE } from './conventional.ts'
 import { FactoryError } from './exec.ts'
+import type { Step } from './stacks/types.ts'
 import type { Ctx } from './types.ts'
 
 // One common project file of the repo standard. Setup creates it only when it is missing.
@@ -188,6 +189,70 @@ jobs:
 `
 }
 
+// The action at the commit of its latest release, with the version as a comment. Dependabot keeps the pin current.
+async function pin(ctx: Ctx, action: string): Promise<string> {
+  const tag = (await ghJson(ctx, `repos/${action}/releases/latest`))?.tag_name
+  const sha = typeof tag === 'string' ? (await ghJson(ctx, `repos/${action}/commits/${tag}`))?.sha : undefined
+  if (typeof sha !== 'string' || !/^[0-9a-f]{40}$/.test(sha)) {
+    throw new FactoryError('pin-failed', `cannot pin ${action} to the commit of its latest release`, 'Check the gh login and the network. Then run setup again.')
+  }
+  return `${action}@${sha} # ${tag}`
+}
+
+const shell = (argv: string[]): string =>
+  argv[0] === 'sh' && argv[1] === '-c' && argv.length === 3 ? argv[2]! : argv.map(a => (/^[\w./@+=:-]+$/.test(a) ? a : `'${a.replace(/'/g, "'\\''")}'`)).join(' ')
+
+const NODE_TOOLS = ['node', 'npm', 'npx', 'pnpm', 'yarn', 'vp', 'claude', 'tsc']
+const GLOBAL_TOOLS: Record<string, string> = { vp: 'vite-plus', claude: '@anthropic-ai/claude-code', tsc: 'typescript' }
+
+// Runs the gate steps of the stacks on push to the base branch and on PRs. The tools come from the command words of the steps.
+// shortcut: Node-based tools only, the latest versions. Add a setup action for each new stack and pin versions when a stack needs it.
+async function tests(ctx: Ctx, base: string, steps: Step[]): Promise<string> {
+  const ci = steps.filter(s => s.name !== 'start')
+  const uses = (t: string) => ci.some(s => new RegExp(`(^|[\\s;&|(])${t}(\\s|$)`).test(shell(s.argv)))
+  const tools = new Set([...NODE_TOOLS, 'bun'].filter(uses))
+  const setup: string[] = [`      - uses: ${await pin(ctx, 'actions/checkout')}\n`]
+  if ([...tools].some(t => NODE_TOOLS.includes(t))) {
+    const dirs = [...new Set(ci.filter(s => s.stack === 'node').map(s => s.cwd.replace(/^\.\/?/, '')))]
+    let version = '          node-version: lts/*\n'
+    for (const f of dirs.flatMap(d => ['.nvmrc', '.node-version'].map(n => (d === '' ? n : `${d}/${n}`)))) {
+      if (await ctx.fs.exists(`${ctx.root}/${f}`)) {
+        version = `          node-version-file: ${f}\n`
+        break
+      }
+    }
+    setup.push(`      - uses: ${await pin(ctx, 'actions/setup-node')}\n        with:\n${version}`)
+  }
+  if (tools.has('pnpm') || tools.has('yarn')) setup.push('      - run: corepack enable\n')
+  if (tools.has('bun')) setup.push(`      - uses: ${await pin(ctx, 'oven-sh/setup-bun')}\n`)
+  const globals = Object.keys(GLOBAL_TOOLS).filter(t => tools.has(t)).map(t => GLOBAL_TOOLS[t]!)
+  if (globals.length > 0) setup.push(`      - run: npm install -g ${globals.join(' ')}\n`)
+  const run = ci.map(s => {
+    const dir = s.cwd === '.' ? '' : `        working-directory: ${s.cwd}\n`
+    return `      - name: ${s.name} (${s.stack})\n${dir}        run: |\n          ${shell(s.argv)}\n`
+  })
+  return `name: tests
+
+on:
+  pull_request:
+  push:
+    branches: [${base}]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-\${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+${setup.join('')}${run.join('')}`
+}
+
 async function ghJson(ctx: Ctx, path: string): Promise<Record<string, unknown> | undefined> {
   const r = await ctx.run(['gh', 'api', path])
   if (r.exitCode !== 0) return undefined
@@ -265,8 +330,9 @@ async function licenseText(ctx: Ctx, repo: string, key: string): Promise<string>
   return body.replaceAll('[year]', String(ctx.now().getUTCFullYear())).replaceAll('[fullname]', repo.split('/')[0] ?? repo)
 }
 
-// The missing common files with their content. Existing files never appear. license: an SPDX key, or none for no LICENSE. base: the branch that conventional.yml checks on push.
-export async function planRepoFiles(ctx: Ctx, repo: string, stacks: { id: string; path: string }[], license?: string, base = 'main'): Promise<RepoFilePlan> {
+// The missing common files with their content. Existing files never appear. license: an SPDX key, or none for no LICENSE.
+// base: the branch that the workflows check on push. steps: the gate steps with a cwd relative to the repo; without steps there is no tests.yml.
+export async function planRepoFiles(ctx: Ctx, repo: string, stacks: { id: string; path: string }[], license?: string, base = 'main', steps: Step[] = []): Promise<RepoFilePlan> {
   const ids = stacks.map(s => s.id)
   const missing = async (p: string) => !(await ctx.fs.exists(`${ctx.root}/${p}`))
   const wantLicense = license !== undefined && license !== 'none'
@@ -287,6 +353,7 @@ export async function planRepoFiles(ctx: Ctx, repo: string, stacks: { id: string
   if (await missing('.github/release.yml')) add('.github/release.yml', RELEASE)
   if (await missing('.github/dependabot.yml')) add('.github/dependabot.yml', dependabot(stacks))
   if (await missing('.github/workflows/conventional.yml')) add('.github/workflows/conventional.yml', conventional(base))
+  if (steps.length > 0 && (await missing('.github/workflows/tests.yml'))) add('.github/workflows/tests.yml', await tests(ctx, base, steps))
   return { files, askLicense: !hasLicense && license === undefined }
 }
 

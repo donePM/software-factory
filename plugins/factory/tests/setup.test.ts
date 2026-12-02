@@ -545,3 +545,20 @@ test('setup with apply creates the missing project files and keeps the existing 
   expect(ctx.files['/repo/LICENSE']).toBe('MIT 2026 a\n')
   expect(r.askLicense).toBe(false)
 })
+
+test('setup plans tests.yml with the gate steps of the detected stacks', async () => {
+  const sha = 'c'.repeat(40)
+  const ctx = fakeCtx({ replies: [
+    { argv: ['git', '-C', '/repo', 'ls-files'], result: { stdout: '.claude-plugin/plugin.json\n' } },
+    { argv: ['claude', '--version'], result: { stdout: '2.1.0 (Claude Code)' } },
+    { argv: ['gh', 'api', 'repos/actions/checkout/releases/latest'], result: { stdout: '{"tag_name":"v9.0.0"}' } },
+    { argv: ['gh', 'api', 'repos/actions/checkout/commits/v9.0.0'], result: { stdout: `{"sha":"${sha}"}` } },
+    { argv: ['gh', 'api', 'repos/actions/setup-node/releases/latest'], result: { stdout: '{"tag_name":"v8.0.0"}' } },
+    { argv: ['gh', 'api', 'repos/actions/setup-node/commits/v8.0.0'], result: { stdout: `{"sha":"${sha}"}` } },
+    ...replies(),
+  ] })
+  const r = await setup(ctx, { apply: false, license: 'none' })
+  const yml = r.files.find(f => f.path === '.github/workflows/tests.yml')?.content
+  expect(yml).toContain('claude plugin validate .')
+  expect(yml).toContain('npm install -g @anthropic-ai/claude-code')
+})

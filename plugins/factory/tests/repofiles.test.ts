@@ -2,6 +2,7 @@ import { expect, test } from 'claude-code/testing'
 import { FactoryError } from '../lib/exec.ts'
 import { CC_ERE, CC_PATTERN } from '../lib/conventional.ts'
 import { planRepoFiles, writeRepoFiles } from '../lib/repofiles.ts'
+import type { Step } from '../lib/stacks/types.ts'
 import { fakeCtx, type Reply } from './support/host.ts'
 
 const replies: Reply[] = [
@@ -113,4 +114,68 @@ test('the workflow pattern accepts and rejects the same titles as the gate', () 
 test('an existing conventional.yml stays unchanged', async () => {
   const r = await planRepoFiles(fakeCtx({ replies, files: { '/repo/.github/workflows/conventional.yml': 'x' } }), 'a/b', NODE, 'none')
   expect(r.files.some(f => f.path === '.github/workflows/conventional.yml')).toBe(false)
+})
+
+const SHA = (c: string) => c.repeat(40)
+const pins: Reply[] = [
+  { argv: ['gh', 'api', 'repos/actions/checkout/releases/latest'], result: { stdout: '{"tag_name":"v9.1.0"}' } },
+  { argv: ['gh', 'api', 'repos/actions/checkout/commits/v9.1.0'], result: { stdout: `{"sha":"${SHA('a')}"}` } },
+  { argv: ['gh', 'api', 'repos/actions/setup-node/releases/latest'], result: { stdout: '{"tag_name":"v8.0.0"}' } },
+  { argv: ['gh', 'api', 'repos/actions/setup-node/commits/v8.0.0'], result: { stdout: `{"sha":"${SHA('b')}"}` } },
+]
+const STEPS: Step[] = [
+  { name: 'install', argv: ['pnpm', 'install', '--frozen-lockfile'], cwd: './web', source: 'default', stack: 'node' },
+  { name: 'lint', argv: ['vp', 'lint'], cwd: './web', source: 'default', stack: 'node' },
+  { name: 'lint', argv: ['claude', 'plugin', 'validate', '.'], cwd: '.', source: 'default', stack: 'claude-plugin' },
+  { name: 'test', argv: ['sh', '-c', 'make it: now'], cwd: '.', source: 'config', stack: 'claude-plugin' },
+  { name: 'start', argv: ['vp', 'dev'], cwd: './web', source: 'default', stack: 'node' },
+]
+
+test('plan adds tests.yml with the gate steps and actions pinned to the commit of their latest release', async () => {
+  const ctx = fakeCtx({ replies: [...replies, ...pins], files: { '/repo/web/.nvmrc': '24\n' } })
+  const r = await planRepoFiles(ctx, 'a/b', NODE, 'none', 'trunk', STEPS)
+  const yml = r.files.find(f => f.path === '.github/workflows/tests.yml')!.content
+  expect(yml).toContain('branches: [trunk]')
+  expect(yml).toContain('permissions:\n  contents: read')
+  expect(yml).toContain('concurrency:')
+  expect(yml).toContain('timeout-minutes:')
+  expect(yml).toContain(`uses: actions/checkout@${SHA('a')} # v9.1.0`)
+  expect(yml).toContain(`uses: actions/setup-node@${SHA('b')} # v8.0.0`)
+  expect(yml).toContain('node-version-file: web/.nvmrc')
+  expect(yml).toContain('corepack enable')
+  expect(yml).toContain('npm install -g vite-plus @anthropic-ai/claude-code')
+  expect(yml).toContain('working-directory: ./web\n        run: |\n          pnpm install --frozen-lockfile')
+  expect(yml).toContain('run: |\n          make it: now')
+  expect(yml).not.toContain('vp dev')
+  for (const line of yml.split('\n').filter(l => /^\s*-?\s*uses:/.test(l))) expect(line).toMatch(/@[0-9a-f]{40} # v/)
+})
+
+test('without steps there is no tests.yml, and an existing one stays unchanged', async () => {
+  const none = await planRepoFiles(fakeCtx({ replies }), 'a/b', [], 'none')
+  expect(none.files.some(f => f.path === '.github/workflows/tests.yml')).toBe(false)
+  const ctx = fakeCtx({ replies, files: { '/repo/.github/workflows/tests.yml': 'x' } })
+  const kept = await planRepoFiles(ctx, 'a/b', NODE, 'none', 'main', STEPS)
+  expect(kept.files.some(f => f.path === '.github/workflows/tests.yml')).toBe(false)
+  expect(ctx.calls.some(c => c.join(' ').includes('releases/latest'))).toBe(false)
+})
+
+test('an action that cannot be pinned fails with a fix', async () => {
+  const err = await planRepoFiles(fakeCtx({ replies }), 'a/b', NODE, 'none', 'main', STEPS).catch(e => e)
+  expect(err).toBeInstanceOf(FactoryError)
+  expect((err as FactoryError).fix).toBeDefined()
+})
+
+test('tests.yml installs a tool that a shell step calls, and bun with its setup action', async () => {
+  const steps: Step[] = [
+    { name: 'typecheck', argv: ['sh', '-c', 'cp a b && tsc -p p'], cwd: '.', source: 'default', stack: 'claude-plugin' },
+    { name: 'install', argv: ['bun', 'install'], cwd: '.', source: 'default', stack: 'node' },
+  ]
+  const bun: Reply[] = [
+    { argv: ['gh', 'api', 'repos/oven-sh/setup-bun/releases/latest'], result: { stdout: '{"tag_name":"v3.0.0"}' } },
+    { argv: ['gh', 'api', 'repos/oven-sh/setup-bun/commits/v3.0.0'], result: { stdout: `{"sha":"${SHA('e')}"}` } },
+  ]
+  const r = await planRepoFiles(fakeCtx({ replies: [...replies, ...pins, ...bun] }), 'a/b', [], 'none', 'main', steps)
+  const yml = r.files.find(f => f.path === '.github/workflows/tests.yml')!.content
+  expect(yml).toContain('npm install -g typescript')
+  expect(yml).toContain(`uses: oven-sh/setup-bun@${SHA('e')} # v3.0.0`)
 })

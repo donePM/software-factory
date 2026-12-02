@@ -2,7 +2,9 @@ import { type SweepReport, sweep } from './cleanup.ts'
 import { type Check, doctor, first, wikiCheck, wikiOn } from './doctor.ts'
 import { type Config, configPath, defaultConfig, LANGUAGE_ERROR, loadConfig, migrate, planMigration, validLanguage, writeConfig } from './config.ts'
 import { FactoryError } from './exec.ts'
-import { detectAll } from './stacks/index.ts'
+import { planGate } from './gate.ts'
+import { detectAll, resolveSteps } from './stacks/index.ts'
+import type { Detection, Step } from './stacks/types.ts'
 import { githubTracker, repoFromUrl } from './github.ts'
 import { labelSet } from './labels.ts'
 import type { Migration } from './migrations/index.ts'
@@ -57,10 +59,17 @@ async function defaultBranch(ctx: Ctx): Promise<string> {
   return r.exitCode === 0 && name !== '' ? name : 'main'
 }
 
+// The gate steps of the configured stacks for tests.yml, with a cwd relative to the repo. A broken stack file gives no steps: doctor and the gate report it.
+async function ciSteps(ctx: Ctx, refs: Config['stacks'], found: Detection[]): Promise<Step[]> {
+  const ds = found.filter(d => refs.some(r => r.id === d.stack && r.path === d.path))
+  const read = async (rel: string) => ((await ctx.fs.exists(`${ctx.root}/${rel}`)) ? ctx.fs.read(`${ctx.root}/${rel}`) : null)
+  return planGate(await resolveSteps(ctx, '.', read, refs, ds).catch(() => []), ds)
+}
+
 export async function setup(ctx: Ctx, input: SetupInput): Promise<SetupReport> {
   if (input.language !== undefined && !validLanguage(input.language)) throw new FactoryError('bad-input', LANGUAGE_ERROR)
-  const stacks: Config['stacks'] = (await detectAll(ctx, ctx.root).catch(() => [])) // doctor reports a failed detection
-    .map(d => ({ id: d.stack, path: d.path }))
+  const found = await detectAll(ctx, ctx.root).catch(() => []) // doctor reports a failed detection
+  const stacks: Config['stacks'] = found.map(d => ({ id: d.stack, path: d.path }))
   const checks = await doctor(ctx, stacks)
   const empty = { files: [], askLicense: false, created: false, enableWiki: false, migrated: [], standard: [], labels: 0, gitignore: false, sweep: { removed: [], kept: [], finished: [], docs: [] } }
   if (checks.some(c => !c.ok)) {
@@ -97,11 +106,11 @@ export async function setup(ctx: Ctx, input: SetupInput): Promise<SetupReport> {
   const enableWiki = cfg.docs?.target === 'wiki' && (await wikiOn(ctx, repo)) === false
   if (!input.apply) {
     const standard = await githubTracker(ctx, repo).applyStandard(false, cfg.baseBranch)
-    const plan = await planRepoFiles(ctx, repo, cfg.stacks, input.license, cfg.baseBranch)
+    const plan = await planRepoFiles(ctx, repo, cfg.stacks, input.license, cfg.baseBranch, await ciSteps(ctx, cfg.stacks, found))
     return { checks, config: cfg, applied: false, ...empty, migrated, standard, files: plan.files, askLicense: plan.askLicense, labels: labelSet().length, next: ['Run setup again with apply true.'], askProject, askLanguage, askDocs, enableWiki }
   }
 
-  const plan = await planRepoFiles(ctx, repo, cfg.stacks, input.license, cfg.baseBranch)
+  const plan = await planRepoFiles(ctx, repo, cfg.stacks, input.license, cfg.baseBranch, await ciSteps(ctx, cfg.stacks, found))
   const created = !exists
   if (created || JSON.stringify(cfg) !== stored) await writeConfig(ctx, cfg)
   const ignorePath = `${ctx.root}/.factory/.gitignore`
