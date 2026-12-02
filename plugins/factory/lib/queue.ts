@@ -22,7 +22,7 @@ export type Queue = {
   ready: QueueItem[]
   blocked: QueueItem[]
   conflicts: number[]
-  // The approved and needs-human jobs that keep a plain run from a new issue.
+  // The approved and needs-human jobs that keep a plain run from a new issue. Empty with queue.hold false.
   heldBy: number[]
   // With merge.auto on: the approved jobs that the factory merges on its own.
   autoMerge?: number[]
@@ -225,8 +225,8 @@ export async function queue(ctx: Ctx, tr: Tracker, cfg: Config, issue?: number, 
   for (const { item } of candidates) (item.blockedBy ? q.blocked : q.ready).push(item)
   q.running.sort(rightToLeft)
   q.waiting.sort(rightToLeft)
-  // shortcut: a holding job holds new issues until a human acts, upgrade to a config option for a maximum wait when operators ask for it.
-  q.heldBy = q.waiting.filter(w => HOLDS.includes(w.state)).map(w => w.number)
+  // shortcut: with the hold on, a holding job holds new issues until a human acts, upgrade to a maximum wait when operators ask for it.
+  if (cfg.queue?.hold !== false) q.heldBy = q.waiting.filter(w => HOLDS.includes(w.state)).map(w => w.number)
   const auto = cfg.merge.auto === true ? q.waiting.filter(w => w.state === 'approved').map(w => w.number) : []
   if (auto.length > 0) q.autoMerge = auto
   q.slots = Math.max(0, cfg.concurrency - q.running.length)

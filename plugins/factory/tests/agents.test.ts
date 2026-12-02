@@ -845,6 +845,12 @@ test('pipeline sends a blocked build that needs a spec change to the spec-writer
   for (const s of sentences(PIPELINE_BUILDER_FINISHED.split('\n').slice(1).join('\n'))) expect(s.trim().split(/\s+/).length).toBeLessThanOrEqual(20)
 })
 
+test('pipeline and run skill name the queue.hold opt-in', () => {
+  const start = TEXTS['pipeline.md'].split('\n2. Call `queue`.')[1]?.split('\n3. ')[0] ?? ''
+  expect(start).toContain('`queue.hold: false`')
+  expect(TEXTS['skills/run/SKILL.md']).toContain('`queue.hold: false`')
+})
+
 test('reject skill syncs, then rejects with the reason and reports kept paths', () => {
   const text = TEXTS['skills/reject/SKILL.md']
   const [, front = '', body = ''] = text.split(/^---$/m)

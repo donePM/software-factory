@@ -23,6 +23,8 @@ export type Config = {
   project?: { enabled: boolean; number?: number }
   language?: string
   docs?: { target: 'docs' | 'wiki'; path?: string }
+  // hold false: a job in approved or needs-human does not hold new issues.
+  queue?: { hold?: boolean }
 }
 
 const MODELS: readonly string[] = ['haiku', 'sonnet', 'opus', 'fable']
@@ -142,6 +144,10 @@ export function validateConfig(x: unknown): string[] {
         errs.push('docs.path must be a relative path')
       }
     }
+  }
+  if (x.queue !== undefined) {
+    if (!isObj(x.queue)) errs.push('queue must be an object')
+    else if (x.queue.hold !== undefined && typeof x.queue.hold !== 'boolean') errs.push('queue.hold must be a boolean')
   }
   return errs
 }
