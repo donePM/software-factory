@@ -544,6 +544,13 @@ test('a fastlane gate passes within the diff limit', async () => {
   expect(ctx.calls).toContainEqual(git('diff', '--numstat', '--no-renames', '-z', `${BASE}...HEAD`))
 })
 
+test('a fastlane gate diffs from limitBase when the job gives one', async () => {
+  const ctx = make({ replies: numstat('1\t1\tpackage.json\x00') })
+  const r = await runGate(ctx, { worktree: WT, round: 'fastlane', base: BASE, limitBase: 'refs/remotes/origin/pr/9' })
+  expect(r.fastlaneLimit).toEqual([])
+  expect(ctx.calls).toContainEqual(git('diff', '--numstat', '--no-renames', '-z', 'refs/remotes/origin/pr/9...HEAD'))
+})
+
 test('a fastlane gate fails over the file limit', async () => {
   const ctx = make({ replies: numstat('1\t0\ta.md\x001\t0\tb.md\x001\t0\tc.md\x001\t0\td.md\x00') })
   const r = await runGate(ctx, { worktree: WT, round: 'fastlane', base: BASE })

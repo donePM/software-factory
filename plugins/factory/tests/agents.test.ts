@@ -1052,6 +1052,14 @@ const FASTLANE_DONE = block(['agents/fastlane.md'], 'STATUS: DONE', '- README.md
 const FASTLANE_COMMIT = block(['agents/fastlane.md'], 'fix(docs): correct a typo', 'Refs: #42')
 const PIPELINE_INTAKE = block(['pipeline.md'], '### intake finished', '### spec-writer finished')
 
+test('intake sends a Dependabot patch or minor update with green CI to the fastlane', () => {
+  const lane = block(['agents/intake.md'], '## Lane', '## Examples')
+  expect(lane).toContain('`- Update: patch (dependabot)` or `- Update: minor (dependabot)`')
+  expect(lane).toContain('The line `- CI: success` is there.')
+  expect(lane).toContain('For a major or unknown update, or CI without success, write `LANE: regular`.')
+  expect(TEXTS['agents/fastlane.md']).toContain('When the plan changes no file, do not commit.')
+})
+
 test('fastlane example has the STATUS line and a Conventional Commits title equal to the commit', () => {
   expect(FASTLANE_DONE.split('\n')[0]).toBe('STATUS: DONE')
   const title = /^Title: (.+)$/m.exec(FASTLANE_DONE)?.[1]

@@ -7,7 +7,8 @@ import type { Detection, ReadFile, Step, StepName } from './stacks/types.ts'
 import { renderTexts, TEXTS_MODULE, TEXTS_SCRIPT } from './texts.ts'
 import type { Ctx } from './types.ts'
 
-export type GateInput = { worktree: string; round: string; base?: string; prTitle?: string; jobDir?: string; port?: number }
+// limitBase: the fastlane limit diffs from it instead of base. A Dependabot job gives its PR head: only the fastlane commits count.
+export type GateInput = { worktree: string; round: string; base?: string; limitBase?: string; prTitle?: string; jobDir?: string; port?: number }
 // A custom check of the config runs as a step with the name 'check' and the stack 'custom'.
 type Run = Omit<Step, 'name'> & { name: StepName | 'check' }
 export type StepResult = Run & { exitCode: number; ms: number; skipped?: string }
@@ -260,7 +261,7 @@ export async function runGate(ctx: Ctx, input: GateInput): Promise<GateResult> {
     const changed = (await git(ctx, wt, ['diff', '--name-only', '--no-renames', '-z', `${base}...HEAD`])).split('\0').filter(l => l !== '')
     prot = changed.filter(f => cfg.protectedPaths.includes(f))
     runnerFiles = changed.filter(f => RUNNER_FILE.test(f))
-    if (input.round === 'fastlane') limit = await fastlaneLimit(ctx, wt, base, cfg)
+    if (input.round === 'fastlane') limit = await fastlaneLimit(ctx, wt, input.limitBase ?? base, cfg)
   }
   const titleProblem = input.prTitle === undefined ? null : checkMessage(input.prTitle)
   const changedScripts = [...new Set([...(await scriptsChanged(ctx, wt, ds, read)), ...runnerFiles])]

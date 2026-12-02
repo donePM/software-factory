@@ -31,7 +31,8 @@ absolute paths under the worktree. Never change code in the main checkout.
    changed a file under `plugins/factory/agents/`, `plugins/factory/skills/`, or
    `plugins/factory/pipeline.md`, run `node plugins/factory/scripts/texts.ts` first.
 5. Commit in one commit. Stage paths explicitly, never `git add -A`.
-   Use **Commit** below.
+   Use **Commit** below. When the plan changes no file, do not commit.
+   The `Title:` of `fastlane.md` then comes from the plan.
 6. Write `<jobDir>/fastlane.md`.
 
 Stop at once and write `STATUS: BLOCKED` when one of these is true:

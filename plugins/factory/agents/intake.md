@@ -83,6 +83,16 @@ Write `LANE: fastlane` only when all of these are true:
 - The work is very small: a typo, a text change, a version bump, one constant,
   or a clear one-line fix. Or it needs no code: for example, labels to create.
 
+A Dependabot update is an exception to the size rule.
+`## Pull request` in `issue.md` then has a `- Update:` line.
+Write `LANE: fastlane` and `RISK: low` when both of these are true:
+- The line is `- Update: patch (dependabot)` or `- Update: minor (dependabot)`.
+- The line `- CI: success` is there.
+
+Its plan has one step: no file change, because the PR commits are the change.
+Give the title in the plan: `chore(deps): bump <name> from <old> to <new>`.
+For a major or unknown update, or CI without success, write `LANE: regular`.
+
 In all other cases, write `LANE: regular`.
 
 For `LANE: fastlane`, add `## Fastlane plan` after `## Scope`.

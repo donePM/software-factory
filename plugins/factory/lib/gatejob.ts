@@ -1,6 +1,7 @@
 import { loadConfig } from './config.ts'
 import { FactoryError } from './exec.ts'
 import { runGate, type GateResult } from './gate.ts'
+import { dependabotFastlane } from './issue-file.ts'
 import { jobDir, jobPort, readJob } from './jobfile.ts'
 import type { Ctx } from './types.ts'
 
@@ -49,7 +50,9 @@ export async function gateJob(ctx: Ctx, n: number, round: string): Promise<GateR
   await checkBase(ctx, job.worktree, job.base, `origin/${baseBranch}`)
   const base = await mergeBase(ctx, job.worktree, baseBranch)
   const before = await headOf(ctx, job.worktree)
-  const result = await runGate(ctx, { worktree: job.worktree, round, base, prTitle: title, jobDir: dir, port: jobPort(n) })
+  // A Dependabot fastlane: the PR commits are the update, so the limit counts only the commits after the PR head.
+  const bot = round === 'fastlane' && (await ctx.fs.exists(`${dir}/issue.md`)) && dependabotFastlane(await ctx.fs.read(`${dir}/issue.md`))
+  const result = await runGate(ctx, { worktree: job.worktree, round, base, ...(bot ? { limitBase: `refs/remotes/origin/pr/${n}` } : {}), prTitle: title, jobDir: dir, port: jobPort(n) })
   const key = keyOf(ctx, n, round)
   passed.delete(key)
   if (result.verdict === 'PASS' && before !== '' && (await headOf(ctx, job.worktree)) === before) passed.set(key, before)

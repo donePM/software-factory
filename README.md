@@ -113,6 +113,10 @@ See [Developing the factory with the factory](#developing-the-factory-with-the-f
    the worktree starts from the PR head, and intake also reads the author, the CI status, and the diff.
    The factory runs the code of a PR from a fork only when its author is in `trustedBots`
    (default `dependabot[bot]`, `renovate[bot]`). Another fork PR goes to `needs-human`.
+   A Dependabot PR with a patch or minor update (from its title) and green CI goes through the fastlane:
+   no new commit, the gate checks the PR commits, and the fastlane diff limit counts only commits after the PR head.
+   A major update goes the regular way. Set a Conventional Commits prefix in `dependabot.yml`
+   (`commit-message: prefix: chore, include: scope`), or the gate fails on the Dependabot commits.
    After the merge of the factory PR, the factory closes the original PR with a link to the factory PR.
 2. **Run.** `/factory:run` takes the ready issues bugs first, then by priority and age.
    The priority comes from the GitHub issue field `Priority`, not from labels:
