@@ -1,4 +1,4 @@
-import type { EngineInterface, Register, RenderElement, UiPressArgument } from 'claude-code'
+import type { EngineInterface, HookFailure, Register, RenderElement, UiPressArgument } from 'claude-code'
 import { FactoryError } from '../lib/exec.ts'
 import { issueCreate, issueSearch } from '../lib/add.ts'
 import { cleanupJob, sweep } from '../lib/cleanup.ts'
@@ -375,6 +375,12 @@ export const serve = async ($: any, e: any, next: any): Promise<any> => {
   return invoke(def, await makeCtx($), input)
 }
 
+// The answer when the engine drops a tool hook (budget overrun, worker end). The tool may have done its writes.
+export function lateAnswer(name: string, failure: HookFailure): { isError: true; result: string } {
+  const what = failure.kind === 'timeout' ? 'did not answer in time' : `failed (${failure.message ?? 'no message'})`
+  return { isError: true, result: `tool-timeout: ${name} ${what}. It may still have run.\nFix: Call job_sync for the issue and read its state before you call ${name} again.` }
+}
+
 // A missing or unreadable status.json gives null.
 async function readSnapshot($: EngineInterface): Promise<Snapshot | null> {
   const text = await $.fs.read(statusPath(await $.session.root())).catch(() => null)
@@ -428,7 +434,11 @@ export const register: Register = on => {
     return h(Box, { flexDirection: 'column' }, ...rows) as RenderElement
   })
   // Serve only at tool.run: it fires after the permission check, so tools like merge stay gated.
-  on('tool.run', serve)
+  // One hook per tool name: the engine counts such a hook as the tool body and gives it no budget.
+  for (const t of TOOLS) {
+    on('tool.run', { tool: `mcp__factory__${t.name}` }, ($, e, next) => serve($, e, next))
+      .catch((_$, _e, next) => lateAnswer(t.name, next.error))
+  }
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
     const deny = guardMain(e.agentId, running) ?? (await guardBash(e.agentId, e.command, () => $.agent.list()))
     return deny === null ? next(e) : { deny }

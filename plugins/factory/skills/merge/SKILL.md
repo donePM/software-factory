@@ -35,3 +35,4 @@ Follow `${CLAUDE_PLUGIN_ROOT}/ste.md` for all text to the user.
      - `gate-failed`: the gate is red after the sync. Nothing was merged. Fix the failures first.
      - `head-mismatch`: the branch changed during the merge, or GitHub did not show the pushed commit in time. Run `/factory:merge` again.
      - `gate-not-green`: the branch changed during the merge. Run `/factory:merge` again.
+     - `tool-timeout`: the merge may have run. Call `job_sync` with the issue. If the state is `done` or `docs`, or the job is gone, the PR is merged: report it as a success. Else tell the user to run `/factory:merge` again.

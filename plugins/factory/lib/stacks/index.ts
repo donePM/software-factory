@@ -26,6 +26,41 @@ const join = (repo: string, p: string): string => (p === '.' ? repo : `${repo}/$
 
 const at = (path: string, name: string): string => (path === '.' ? name : `${path}/${name}`)
 
+// The lines below a head line, up to the next line that matches end.
+const block = (text: string, head: RegExp, end: RegExp): string[] => {
+  const out: string[] = []
+  let inside = false
+  for (const l of text.split('\n')) {
+    if (end.test(l)) inside = head.test(l)
+    else if (inside) out.push(l)
+  }
+  return out
+}
+
+type Runner = { file: string; has: (text: string, name: string) => boolean; argv: (name: string) => string[] }
+
+// shortcut: line match, not a YAML/TOML parser; upgrade when a repo uses flow style or multi-line keys
+export const RUNNERS: Runner[] = [
+  { file: 'Makefile', has: (t, n) => new RegExp(`^${n}:`, 'm').test(t), argv: n => ['make', '-f', 'Makefile', n] },
+  { file: 'justfile', has: (t, n) => new RegExp(`^@?${n}(\\s[^:=]*)?:(?!=)`, 'm').test(t), argv: n => ['just', '--justfile', 'justfile', n] },
+  {
+    file: 'Taskfile.yml',
+    has: (t, n) => {
+      const lines = block(t, /^tasks:\s*(#.*)?$/, /^[^\s#]/)
+      const indent = lines.find(l => /^\s+[^\s#]/.test(l))?.match(/^\s+/)?.[0]
+      return indent !== undefined && lines.some(l => l.startsWith(`${indent}${n}:`))
+    },
+    argv: n => ['task', '--taskfile', 'Taskfile.yml', n],
+  },
+  {
+    file: 'mise.toml',
+    has: (t, n) =>
+      new RegExp(`^\\s*\\[tasks\\.("?)${n}\\1\\]`, 'm').test(t) ||
+      block(t, /^\s*\[tasks\]/, /^\s*\[/).some(l => new RegExp(`^\\s*${n}\\s*=`).test(l)),
+    argv: n => ['mise', 'run', n],
+  },
+]
+
 export async function resolveSteps(
   ctx: Ctx,
   repo: string,
@@ -49,14 +84,16 @@ export async function resolveSteps(
     const own = (await stack.steps(ctx, read, d)).map(s => ({ ...s, cwd: join(repo, s.cwd) }))
     const names = own.map(s => s.name)
     for (const n of STEP_ORDER) if (ref?.steps?.[n] !== undefined && !names.includes(n)) names.push(n)
-    const make = await read(at(d.path, 'Makefile'))
+    const texts: [Runner, string | null][] = []
+    for (const r of RUNNERS) texts.push([r, await read(at(d.path, r.file))])
     const cwd = join(repo, d.path)
     for (const name of names) {
       const cmd = ref?.steps?.[name]
+      const runner = texts.find(([r, t]) => t !== null && r.has(t, name))?.[0]
       if (cmd !== undefined) {
         add({ name, argv: ['sh', '-c', cmd], cwd, source: 'config', stack: d.stack })
-      } else if (make !== null && new RegExp(`^${name}:`, 'm').test(make)) {
-        add({ name, argv: ['make', '-f', 'Makefile', name], cwd, source: 'runner', stack: d.stack })
+      } else if (runner !== undefined) {
+        add({ name, argv: runner.argv(name), cwd, source: 'runner', stack: d.stack })
       } else {
         for (const s of own) if (s.name === name) add(s)
       }

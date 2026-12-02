@@ -2,7 +2,7 @@ import { loadConfig, type StackRef } from './config.ts'
 import { checkMessage } from './conventional.ts'
 import { FactoryError } from './exec.ts'
 import { TYPES_FIX, TYPES_MISSING_EXIT } from './stacks/claude-plugin.ts'
-import { detectAll, resolveSteps, STACKS } from './stacks/index.ts'
+import { detectAll, resolveSteps, RUNNERS, STACKS } from './stacks/index.ts'
 import type { Detection, ReadFile, Step, StepName } from './stacks/types.ts'
 import { renderTexts, TEXTS_MODULE, TEXTS_SCRIPT } from './texts.ts'
 import type { Ctx } from './types.ts'
@@ -28,7 +28,7 @@ export type GateResult = {
 const ORDER: StepName[] = ['install', 'format', 'lint', 'typecheck', 'build', 'test', 'audit']
 const STEP_TIMEOUT_MS = 600000
 const ROUND = /^(round-[1-9][0-9]*|merge|setup)$/
-const RUNNER_FILE = /(^|\/)(Makefile|GNUmakefile|makefile|\.npmrc)$|\.mk$/
+const RUNNER_FILE = /(^|\/)(Makefile|GNUmakefile|makefile|\.npmrc|justfile|Taskfile\.yml|\.?mise(\.local)?\.toml)$|\.mk$/
 
 // Ignored files that can change what the steps run, and ignored protected paths.
 // A runner file counts only where the steps read it: the repo root and each stack path.
@@ -110,9 +110,11 @@ async function readIfExists(ctx: Ctx, p: string): Promise<string | null> {
 async function scriptsChanged(ctx: Ctx, wt: string, ds: Detection[], base: ReadFile): Promise<string[]> {
   const out: string[] = []
   for (const d of ds) {
-    const make = at(d.path, 'Makefile')
+    for (const r of RUNNERS) {
+      const f = at(d.path, r.file)
+      if ((await readIfExists(ctx, `${wt}/${f}`)) !== (await base(f))) out.push(f)
+    }
     const pkg = at(d.path, 'package.json')
-    if ((await readIfExists(ctx, `${wt}/${make}`)) !== (await base(make))) out.push(make)
     if (scriptsOf(await readIfExists(ctx, `${wt}/${pkg}`)) !== scriptsOf(await base(pkg))) out.push(pkg)
   }
   return [...new Set(out)]

@@ -249,6 +249,9 @@ Show the report of the merger in simple words.
   `job_sync`. Start `factory:documenter` with `<jobDir>`.
 - Error `sync-conflict`: the job went back to build in a new round. Call
   `job_sync`. Start `factory:builder` with the new `<roundDir>`.
+- Error `tool-timeout`: the merge may have run. Call `job_sync`. State `docs`:
+  start `factory:documenter` with `<jobDir>`. State `done`, or no job: the merge
+  is done. State `approved` or `needs-human`: follow the transient error rule.
 - A transient error for the first time for this job: start
   `factory:merger` one more time. Use the same description and prompt.
   Remember the retry for this job. The transient errors are `head-mismatch`,
@@ -281,6 +284,9 @@ Then call `status` and show its text.
 - It finished without its output file again: call `job_advance` with
   `to: needs-human`. Use the reason `<agent> wrote no <file>`.
 - `job_advance` returns `state-moved`: ignore the notification. End your turn.
+- A tool returns `tool-timeout`: the call may have run. Call `job_sync` and
+  read the state. The state is the target of the call: go on as after a
+  success. Else call the tool one more time.
 - `job_advance` with `to: approved` returns `spec-changed`: call `job_advance`
   with `to: build`. Start `factory:builder` with the new `<roundDir>`.
 - Another tool error: show the error text and its `Fix` line. For a job step,
