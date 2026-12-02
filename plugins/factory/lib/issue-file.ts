@@ -1,5 +1,5 @@
 import { lastSection } from './jobfile.ts'
-import { firstLine, isMarkerComment, ROUND_MARKER, stripMarker } from './markers.ts'
+import { findMarked, firstLine, isMarkerComment, ROUND_MARKER, stripMarker } from './markers.ts'
 import { escalationOf, STOP } from './queue.ts'
 import type { Comment, Ticket } from './types.ts'
 
@@ -25,6 +25,8 @@ export const renderIssue = (t: Ticket, operator: string): string => {
     const round = /^Round: [0-9]+$/m.exec(body)?.[0] ?? 'Round: unknown'
     parts.push(`## Last escalation at ${oneLine(esc.updatedAt)}`, quote(`${round}\n\n${(lastSection(body, 'Question') ?? '').trim()}`))
   }
+  const approval = findMarked(t.comments, 'approval', operator)
+  if (approval !== undefined) parts.push(`## Operator approval at ${oneLine(approval.updatedAt)}`, quote(stripMarker(approval.body)))
   for (const c of t.comments) {
     const round = c.author === operator ? ROUND_MARKER.exec(firstLine(c.body)) : null
     if (round) parts.push(`## Round ${round[1]} summary at ${oneLine(c.createdAt)}`)
