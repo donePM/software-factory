@@ -34,7 +34,7 @@ After a change to one of these files, run the generator and commit its output.
 The gate and CI fail when the file differs from the text files.
 This regeneration rule lives in `agents/builder.md` and `agents/fastlane.md`, and is enforced in `agents/code-reviewer.md`: change them together.
 
-CI (`.github/workflows/checks.yml`) runs the four check commands and the texts check on each PR and
+CI (`.github/workflows/ci.yml`) runs the four check commands and the texts check on each PR and
 each push to `main`. It reads the types from `.github/types/claude-code.d.ts`.
 To update, copy the bundled file of a new CLI version to that path. In the same
 commit, set that CLI version in the `npm install -g` step of the workflow.
